@@ -84,8 +84,8 @@ class Smoke(unittest.TestCase):
     def test_real_catalogue_loads_in_window(self):
         from lcc.ui.main_window import MainWindow
         w = MainWindow(self.real, self.service)
-        # 25 + 6 maintenance (Phase 3) + 5 service operations (Phase 4) + 2 PackageKit operations (Phase 6)
-        self.assertEqual(len(w.visible_operations()), 38)
+        # 25 + 6 maintenance (Phase 3) + 5 service operations (Phase 4) + 1 PackageKit check (Phase 6)
+        self.assertEqual(len(w.visible_operations()), 37)
         w.close()
 
 

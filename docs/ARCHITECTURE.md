@@ -120,16 +120,19 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
 
 16. **One app, several families of Linux (Phase 6).** `lcc/platform/profiles.py` classifies the
     computer from `/etc/os-release` and `/run/ostree-booted` (pure, no programs run): Bazzite (the
-    reference platform) and Fedora Atomic use rpm-ostree; Fedora, Ubuntu and Debian (and systems
-    based on them) use PackageKit; anything else has no system-update operation. Each update
-    operation checks the family **before running any program** and refuses with a plain reason
-    elsewhere; an unknown platform counts as "anything else", so the check fails closed. Image-based
-    systems that are not Fedora are not assumed to be anything. `pkcon` runs only from
-    `lcc/operations/packages.py`, with two fixed argument lists and no user input; the update never
-    uses `--noninteractive`, so Polkit can ask. Package update services (PackageKit, `dnf-*`,
-    `apt-daily*`, unattended-upgrades, snapd), AppArmor and `gdm3` are protected from Advanced Mode,
-    and Debian/Ubuntu's `ssh`, `ufw` and `networking` get the same warnings as their Fedora
-    counterparts.
+    reference platform) and Fedora Atomic and its derivatives use rpm-ostree; Fedora (`ID=fedora`
+    only, not RHEL-like systems), Ubuntu and Debian (and systems based on them) use PackageKit;
+    anything else has no system-update operation. Each update operation checks the family **before
+    running any program** and refuses with a plain reason elsewhere; an unknown platform counts as
+    "anything else", so the check fails closed. `pkcon` runs only from `lcc/operations/packages.py`,
+    read-only, with one fixed argument list (`--plain --noninteractive get-updates`) and no user input.
+    **There is no package-update operation:** in `pkcon`, `-y` is the same option as
+    `--noninteractive`, which stops Polkit from asking and skips the step that shows packages to be
+    removed, so it cannot do a previewed, confirmed update. A future one would use PackageKit's D-Bus
+    API with a simulated transaction first, after testing on real systems. Package and firmware update
+    services (PackageKit, `dnf-*`, `dnf5-*`, `apt-daily*`, unattended-upgrades, snapd, fwupd), AppArmor
+    and `gdm3` are protected from Advanced Mode; Debian/Ubuntu's `ssh`, `ufw` (stop, disable) and
+    `networking` get the same warnings as their Fedora counterparts.
 
 ## Privileged work
 
@@ -156,13 +159,10 @@ these actions remembers a permission for a few minutes (`auth_admin_keep`); this
 Polkit's configuration. The app does not call `Reload` after enabling or disabling: that is a
 separate, system-wide permission, and the change still takes effect at the next startup.
 
-Phase 6 package updates on Fedora, Ubuntu and Debian run `pkcon` (PackageKit's client) the same
-way: as the user, with `packagekitd` asking Polkit. Packages are replaced in place, so unlike an
-rpm-ostree update there is no rollback, and the preview says so. If the update runs past its time
-limit, `pkcon` is stopped but PackageKit's transaction may continue, so the result is "unknown",
-not "failed". `pkcon` is not installed by default on every Ubuntu or Debian system (package
-`packagekit-tools`); without it the operations say so. **None of this has run on a real Fedora,
-Ubuntu or Debian system.**
+Phase 6 adds no new way to change anything: on Fedora, Ubuntu and Debian the app only lists package
+updates (`pkcon get-updates`, read-only). `pkcon` is not installed by default on every Ubuntu or
+Debian system (package `packagekit-tools`); without it the check says so. **None of this has run on
+a real Fedora, Ubuntu or Debian system.**
 
 **No custom helper.** Every Phase 4 operation has an existing Polkit-checked service, so none is
 justified. If a later operation has no such service, a helper gets its own design and review.

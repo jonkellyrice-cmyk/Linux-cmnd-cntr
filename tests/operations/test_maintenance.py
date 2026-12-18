@@ -240,7 +240,7 @@ class OtherPlatforms(unittest.TestCase):
 
     def test_package_systems_are_pointed_to_the_package_update(self):
         r = m.preview_system_update({}, Ctx(Scripted({}), Family.UBUNTU))
-        self.assertIn("Update System Packages", r.summary)
+        self.assertIn("Check for System Package Updates", r.summary)
 
     def test_no_preview_token_and_no_run_through_the_service(self):
         ex = Scripted({("rpm-ostree", "status"): STATUS})

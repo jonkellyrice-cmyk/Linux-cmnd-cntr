@@ -4,9 +4,9 @@ from pathlib import Path
 
 from lcc.backends.exec import ExecResult, ProgramUnavailable
 from lcc.core.audit import NullAuditLog
-from lcc.core.model import RiskLevel, Status, Table
+from lcc.core.model import RiskLevel, Status
 from lcc.core.registry import Registry
-from lcc.core.service import OperationRefused, OperationService
+from lcc.core.service import OperationService
 from lcc.operations import packages as pk
 from lcc.operations import software
 from lcc.platform.detect import Platform
@@ -50,7 +50,13 @@ class Parsing(unittest.TestCase):
     def test_fixture(self):
         rows = pk.parse_updates(UPDATES)
         self.assertEqual(rows[0], ("Security fix", "openssl-1:3.1.4-4.fc41.x86_64", "updates"))
-        self.assertEqual([k for k, _p, _s in rows], ["Security fix", "Bug fix", "Improvement", "Normal"])
+        self.assertEqual([k for k, _p, _s in rows],
+                         ["Security fix", "Bug fix", "Improvement", "Normal", "Held back"])
+        self.assertEqual(pk.pending_count(rows), 4)
+
+    def test_two_word_kinds_and_space_separated_lines(self):
+        rows = pk.parse_updates("Results:\nBug fix\tbash-5.2 (updates)\nCritical    zlib-1.3 (main)\n")
+        self.assertEqual([k for k, _p, _s in rows], ["Bug fix", "Important"])
 
     def test_nothing_after_results_or_no_results_line(self):
         self.assertEqual(pk.parse_updates("Transaction:\tGetting updates\nResults:\n"), [])
@@ -61,20 +67,11 @@ class Parsing(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 pk.parse_updates(bad)
 
-    def test_fingerprint_ignores_order_and_kind(self):
-        rows = pk.parse_updates(UPDATES)
-        swapped = [("Normal", p, s) for _k, p, s in reversed(rows)]
-        self.assertEqual(pk.updates_fingerprint(rows), pk.updates_fingerprint(swapped))
-        self.assertNotEqual(pk.updates_fingerprint(rows), pk.updates_fingerprint(rows[1:]))
 
 
 class Arguments(unittest.TestCase):
-    def test_check_never_asks_and_update_lets_polkit_ask(self):
-        self.assertIn("--noninteractive", pk.GET_UPDATES_ARGS)
-        self.assertEqual(pk.GET_UPDATES_ARGS[-1], "get-updates")
-        self.assertEqual(pk.UPDATE_ARGS, ("--plain", "-y", "update"))
-        self.assertFalse({"-n", "--noninteractive", "--only-download", "--allow-downgrade",
-                          "--allow-reinstall", "--allow-untrusted"} & set(pk.UPDATE_ARGS))
+    def test_the_check_never_asks_for_anything(self):
+        self.assertEqual(pk.GET_UPDATES_ARGS, ("--plain", "--noninteractive", "get-updates"))
 
 
 class Platforms(unittest.TestCase):
@@ -83,14 +80,19 @@ class Platforms(unittest.TestCase):
             ex = Exec({("pkcon", "get-updates"): UPDATES})
             ctx = Ctx(ex, family)
             with self.subTest(family=family):
-                for fn in (pk.run_check, pk.preview_update, pk.run_update):
-                    self.assertIs(fn({}, ctx).status, Status.UNSUPPORTED)
-                with self.assertRaises(RuntimeError):
-                    pk.fingerprint_update({}, ctx)
+                self.assertIs(pk.run_check({}, ctx).status, Status.UNSUPPORTED)
                 self.assertEqual(ex.calls, [])
 
     def test_image_systems_are_pointed_to_update_the_system(self):
         self.assertIn("Update the System", pk.run_check({}, Ctx(Exec({}), Family.BAZZITE)).summary)
+
+    def test_held_back_updates_are_not_counted_as_pending(self):
+        only_held = "Results:\nBlocked\tkernel-6.12 (updates)\n"
+        r = pk.run_check({}, Ctx(Exec({("pkcon", "get-updates"): only_held})))
+        self.assertIs(r.status, Status.OK)
+        self.assertIn("1 update(s) are held back", r.summary)
+        r = software.run_updates({}, Ctx(Exec({("pkcon", "get-updates"): only_held}), Family.DEBIAN))
+        self.assertTrue(any("Up to date" in str(s) for s in r.sections))
 
     def test_missing_pkcon_is_unsupported(self):
         r = pk.run_check({}, Ctx(Exec({}, missing={"pkcon"}), Family.DEBIAN))
@@ -103,6 +105,7 @@ class Check(unittest.TestCase):
         self.assertIs(r.status, Status.WARNING)
         self.assertIn("4 system package update(s)", r.summary)
         self.assertIn("1 of them security", r.summary)
+        self.assertIn("1 more are held back", r.summary)
 
     def test_exit_5_means_up_to_date(self):
         r = pk.run_check({}, Ctx(Exec({("pkcon", "get-updates"): ("No updates", 5)}), Family.UBUNTU))
@@ -126,80 +129,29 @@ class Check(unittest.TestCase):
         self.assertIsNot(r.status, Status.OK)
 
 
-class ThroughTheService(unittest.TestCase):
-    def test_preview_runs_only_the_read_only_check(self):
-        ex = Exec({("pkcon", "get-updates"): UPDATES})
-        svc = service(ex)
-        try:
-            result, token = svc.preview("maintenance.package_update")
-            self.assertTrue(token)
-            self.assertTrue(any(isinstance(s, Table) and len(s.rows) == 4 for s in result.sections))
-            self.assertEqual(ex.changing(), [])
-        finally:
-            svc.shutdown()
+class NoUpdateOperation(unittest.TestCase):
+    """Withdrawn after the Phase 6 review: pkcon's -y is --noninteractive, which stops Polkit from
+    asking and skips showing removals, so there is no package-update operation yet."""
 
-    def test_nothing_to_update_gives_no_token(self):
-        svc = service(Exec({("pkcon", "get-updates"): ("", 5)}))
-        try:
-            result, token = svc.preview("maintenance.package_update")
-            self.assertEqual(token, "")
-        finally:
-            svc.shutdown()
-
-    def test_confirmed_update_runs_once(self):
-        ex = Exec({("pkcon", "get-updates"): UPDATES, ("pkcon", "update"): ("done", 0)})
-        svc = service(ex)
-        try:
-            _r, token = svc.preview("maintenance.package_update")
-            result, receipt = svc.run("maintenance.package_update", {}, confirmation=token)
-            self.assertIs(result.status, Status.OK)
-            self.assertEqual(ex.changing(), [("pkcon", pk.UPDATE_ARGS)])
-            with self.assertRaises(OperationRefused):
-                svc.run("maintenance.package_update", {}, confirmation=token)
-        finally:
-            svc.shutdown()
-
-    def test_new_updates_since_preview_stop_the_run(self):
-        ex = Exec({("pkcon", "get-updates"): UPDATES})
-        svc = service(ex)
-        try:
-            _r, token = svc.preview("maintenance.package_update")
-            ex.answers[("pkcon", "get-updates")] = UPDATES + "Security\tkernel-6.12.5-200.fc41.x86_64 (updates)\n"
-            with self.assertRaises(OperationRefused):
-                svc.run("maintenance.package_update", {}, confirmation=token)
-            self.assertEqual(ex.changing(), [])
-        finally:
-            svc.shutdown()
-
-    def test_permission_refused_is_reported_plainly(self):
-        ex = Exec({("pkcon", "get-updates"): UPDATES, ("pkcon", "update"): ("Not authorized", 1)})
-        svc = service(ex, Family.UBUNTU)
-        try:
-            _r, token = svc.preview("maintenance.package_update")
-            result, _ = svc.run("maintenance.package_update", {}, confirmation=token)
-            self.assertIs(result.status, Status.FAILED)
-            self.assertIn("Permission was not given", result.summary)
-        finally:
-            svc.shutdown()
-
-    def test_timeout_is_unknown_not_failed(self):
-        class Slow(Exec):
-            def run(self, name, args, timeout=15):
-                r = super().run(name, args, timeout)
-                if tuple(args)[-1] == "update":
-                    return ExecResult(r.argv, -9, "", "", timed_out=True)
-                return r
-        r = pk.run_update({}, Ctx(Slow({})))
-        self.assertIs(r.status, Status.UNKNOWN)
-        self.assertIn("may still be running", r.summary)
-
-    def test_registered_as_moderate_and_not_undoable(self):
+    def test_only_the_read_only_check_is_registered(self):
         reg = Registry()
         pk.register(reg)
-        op = reg.get("maintenance.package_update")
-        self.assertIs(op.risk, RiskLevel.MODERATE)
-        self.assertEqual(op.reversible.name, "NONE")
+        self.assertEqual([op.id for op in reg.all()], ["software.package_updates"])
         self.assertIs(reg.get("software.package_updates").risk, RiskLevel.READ_ONLY)
+        self.assertFalse(hasattr(pk, "UPDATE_ARGS"))
+
+    def test_the_check_runs_nothing_that_changes_anything(self):
+        ex = Exec({("pkcon", "get-updates"): UPDATES})
+        reg = Registry()
+        pk.register(reg)
+        svc = OperationService(reg, Ctx(ex), NullAuditLog())  # read-only session
+        try:
+            result, _ = svc.run("software.package_updates")
+            self.assertIs(result.status, Status.WARNING)
+        finally:
+            svc.shutdown()
+        self.assertEqual(ex.calls, [("pkcon", pk.GET_UPDATES_ARGS)])
+        self.assertEqual(ex.changing(), [])
 
 
 if __name__ == "__main__":

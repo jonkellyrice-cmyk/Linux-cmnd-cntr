@@ -16,6 +16,12 @@ SAMPLES = {
     "mint": ('ID=linuxmint\nID_LIKE="ubuntu debian"\n', False, Family.UBUNTU),
     "debian": ('ID=debian\nVERSION_ID="12"\n', False, Family.DEBIAN),
     "arch": ('ID=arch\n', False, Family.OTHER),
+    # Fedora-like but not Fedora: out of scope, so no assumptions (review of Phase 6).
+    "rocky": ('ID="rocky"\nID_LIKE="rhel centos fedora"\n', False, Family.OTHER),
+    "centos": ('ID="centos"\nID_LIKE="rhel fedora"\n', False, Family.OTHER),
+    # Fedora Atomic derivatives (e.g. Universal Blue images) use rpm-ostree too.
+    "aurora": ('ID=aurora\nID_LIKE="fedora"\n', True, Family.FEDORA_ATOMIC),
+    "bazzite-derivative": ('ID=mybazzite\nID_LIKE="bazzite fedora"\n', True, Family.BAZZITE),
     "opensuse": ('ID="opensuse-tumbleweed"\nID_LIKE="opensuse suse"\n', False, Family.OTHER),
     "empty": ('', False, Family.OTHER),
     # Image-based but not Fedora: make no assumptions.

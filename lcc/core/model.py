@@ -46,8 +46,6 @@ class Effect(Enum):
     DELETES_CACHE = "Deletes cached files that are downloaded again when needed"
     CHANGES_SERVICES = "Starts, stops or changes a background service of the system"
     ERASES_DATA = "Permanently erases or overwrites data"
-    # Phase 6: package-based systems update in place, not after a restart.
-    CHANGES_PACKAGES = "Replaces the system's packages with newer versions, in place"
 
 
 class Status(Enum):

@@ -86,13 +86,15 @@ Long operations can take several minutes. There is no progress bar or Cancel but
 |---|---|---|
 | **Bazzite** (reference) | “Update the System” / “Roll Back the System” (rpm-ostree, can roll back) | Built; not yet run on a real system |
 | Fedora Atomic (Silverblue, Kinoite, …) | Same as Bazzite | Built; never run |
-| Fedora | “Update System Packages” (PackageKit, in place, no rollback) | Built; never run |
+| Fedora | “Check for System Package Updates” (PackageKit, read-only). Install updates with the system's own updater | Built; never run |
 | Ubuntu, Debian and systems based on them | Same as Fedora; needs `pkcon` (package `packagekit-tools`) | Built; never run |
 | Anything else | None; read-only operations and Flatpak apps still work | — |
 
 The app works out which family it is on by itself (shown under **About This Computer**). An update
 operation that does not apply to this computer says so and points to the one that does; it never
-runs. Flatpak app operations are the same everywhere Flatpak is installed. Ubuntu's snaps are not
+runs. Installing package updates from this app is not offered yet: PackageKit's command-line client
+cannot show packages it would remove or let the system ask for permission (see
+`docs/ARCHITECTURE.md`, rule 16). Flatpak app operations are the same everywhere Flatpak is installed. Ubuntu's snaps are not
 managed.
 
 ## Advanced Mode (Phase 4)

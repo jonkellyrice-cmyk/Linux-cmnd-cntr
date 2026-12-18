@@ -59,8 +59,8 @@ class BuiltInCatalogue(unittest.TestCase):
 
     def test_catalogue_is_complete(self):
         # 23 from Phase 1, 2 list-based (Phase 2), 6 maintenance (Phase 3), 5 service operations (Phase 4),
-        # 2 PackageKit operations (Phase 6).
-        self.assertEqual(len(self.reg.all()), 38)
+        # 1 PackageKit check (Phase 6).
+        self.assertEqual(len(self.reg.all()), 37)
         for op_id in ("system.service_logs", "software.app_details",
                       "maintenance.install_app", "maintenance.remove_app", "advanced.service_stop"):
             self.assertIsNotNone(self.reg.get(op_id).choices)
@@ -84,7 +84,7 @@ class BuiltInCatalogue(unittest.TestCase):
 
     def test_moderate_and_high_operations_have_preview_and_fingerprint(self):
         confirmed = [op for op in self.reg.all() if op.risk >= RiskLevel.MODERATE]
-        self.assertEqual(len(confirmed), 11)  # Phase 6 added "Update System Packages"
+        self.assertEqual(len(confirmed), 10)
         for op in confirmed:
             with self.subTest(op=op.id):
                 self.assertIsNotNone(op.preview)

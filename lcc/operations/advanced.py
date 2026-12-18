@@ -48,8 +48,9 @@ PROTECTED_PREFIXES = ("systemd-", "polkit", "user@", "user-runtime-dir@", "getty
                       "autovt@", "container-getty@", "initrd-", "ostree-",
                       # updates and anything that may reboot to apply one
                       "rpm-ostree", "bootc", "uupd", "greenboot", "ublue-update",
-                      # Phase 6: package updates on Fedora, Ubuntu and Debian, and Ubuntu's snaps
-                      "dnf-", "apt-daily", "snapd.")
+                      # Phase 6: package updates on Fedora (dnf and dnf5), Ubuntu and Debian, Ubuntu's snaps,
+                      # and firmware updates (fwupd)
+                      "dnf-", "dnf5-", "apt-daily", "snapd.", "fwupd")
 TRANSITIONAL = ("activating", "deactivating", "reloading", "refreshing")
 
 # Allowed in Advanced Mode, but with a stronger warning in the preview (owner's decision after the
@@ -60,7 +61,7 @@ EXPOSURE_WARNINGS = {
     # Phase 6: Debian and Ubuntu name it ssh.service.
     ("ssh.service", ("start", "restart", "enable")):
         "This lets other computers log in to this one over the network (remote login).",
-    ("ufw.service", ("stop", "restart", "disable")):
+    ("ufw.service", ("stop", "disable")):  # restarting ufw re-applies the firewall
         "This turns off the firewall, so programs on this computer can be reached from the network.",
     ("networking.service", ("stop", "restart", "disable")):
         "Network and internet may stop working until it is started again or the computer restarts.",

@@ -49,7 +49,7 @@ def build_updates(os_info: Result | None, flatpak_rows: list[tuple[str, ...]] | 
     if packages is not None:
         table = next((s for s in packages.sections if isinstance(s, Table)), None)
         if packages.status in (Status.OK, Status.WARNING):
-            count = len(table.rows) if table else 0
+            count = sum(1 for row in table.rows if row[0] != "Held back") if table else 0
             pending += count
             sections.append(KeyValue("System", (("System packages", f"{count} update(s) available" if count
                                                   else "Up to date"),)))
