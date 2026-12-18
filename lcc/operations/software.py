@@ -1,8 +1,11 @@
 """Software: installed Flatpak apps and available updates. Read-only."""
 from __future__ import annotations
 
+import re
+
 from lcc.backends.exec import ProgramUnavailable
 from lcc.core.model import Effect, KeyValue, Result, RiskLevel, Status, Table
+from lcc.core.params import FLATPAK_APP_ID, Identifier, ParamError, ParamSchema
 from lcc.core.registry import Category, Operation, Registry
 from lcc.operations._common import run_program
 
@@ -96,6 +99,61 @@ def run_updates(_params, ctx) -> Result:
                   technical="rpm-ostree status --json (cached-update)\nflatpak " + " ".join(FLATPAK_UPDATES_ARGS))
 
 
+# ---------------------------------------------------------------- details of one app (Phase 2)
+
+APP_PARAMS = ParamSchema((Identifier("app", "App", FLATPAK_APP_ID),))
+_INFO_LINE = re.compile(r"^\s*([A-Za-z][A-Za-z ]{0,30}):\s(.*)$")
+
+
+def app_info_args(app: str) -> tuple[str, ...]:
+    # "--" ends option parsing, so the app ID can never be read as an option.
+    return ("info", "--", app)
+
+
+def app_choices(ctx) -> dict:
+    res = ctx.executor.run("flatpak", FLATPAK_LIST_ARGS, timeout=30)
+    if not res.ok:
+        raise RuntimeError("flatpak could not list the installed apps")
+    out = {}
+    for name, app, _v, _b, _i in _tsv(res.stdout, 5):
+        try:  # offer only IDs the run will accept
+            APP_PARAMS.validate({"app": app})
+        except ParamError:
+            continue
+        out[app] = f"{name} ({app})" if name and name != app else app
+    return {"app": sorted(out.items(), key=lambda kv: kv[1].lower())}
+
+
+def parse_flatpak_info(app: str, text: str) -> Result:
+    heading, pairs = "", []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        m = _INFO_LINE.match(line)
+        if m and (pairs or heading):
+            pairs.append((m.group(1).strip(), m.group(2).strip()))
+        elif not heading:
+            heading = line.strip()
+    if not pairs:
+        raise ValueError("no details found")
+    return Result(Status.OK, heading or app, (KeyValue(f"Details of {app}", tuple(pairs)),))
+
+
+def run_app_details(params, ctx) -> Result:
+    app = params["app"]
+    return run_program(ctx, "flatpak", app_info_args(app), lambda r: parse_flatpak_info(app, r.stdout), timeout=30)
+
+
+def register_phase2(reg: Registry) -> None:
+    reg.register(Operation(
+        id="software.app_details", title="Show App Details", category=Category.SOFTWARE,
+        summary="Choose an installed app and see its version, size, where it came from and what it is built on.",
+        risk=RiskLevel.READ_ONLY, effects=(Effect.READS_SOFTWARE,), run=run_app_details, timeout_s=35,
+        params=APP_PARAMS, choices=app_choices,
+        technical="flatpak info -- <app ID>; list from flatpak " + " ".join(FLATPAK_LIST_ARGS),
+        keywords=("app", "flatpak", "details", "version", "size", "info")))
+
+
 def register(reg: Registry) -> None:
     reg.register(Operation(
         id="software.flatpaks", title="Show Installed Apps", category=Category.SOFTWARE,
@@ -110,3 +168,4 @@ def register(reg: Registry) -> None:
         risk=RiskLevel.READ_ONLY, effects=(Effect.READS_SOFTWARE, Effect.CONTACTS_INTERNET), run=run_updates,
         timeout_s=100, technical="rpm-ostree status --json; flatpak remote-ls --updates",
         keywords=("update", "upgrade", "outdated", "windows update")))
+    register_phase2(reg)

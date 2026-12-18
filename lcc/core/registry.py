@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 from lcc.core.model import Effect, Result, RiskLevel
 from lcc.core.params import NO_PARAMS, ParamSchema
@@ -34,6 +34,10 @@ class Reversibility(Enum):
 # A runner receives validated parameters and a context object (backends,
 # platform facts) and returns a structured Result.
 Runner = Callable[[Mapping[str, Any], Any], Result]
+# Phase 2: for parameters picked from a list the app reads at run time (e.g. installed
+# services), returns {param name: [(value, label), ...]}. Read-only, like the runner.
+# The list is what the UI offers; the service still validates every value by its type.
+ChoicesProvider = Callable[[Any], Mapping[str, Sequence[tuple[str, str]]]]
 
 _ID_PATTERN = re.compile(r"[a-z]+(\.[a-z0-9_]+)+")
 
@@ -54,6 +58,7 @@ class Operation:
     technical: str = ""
     preview: Callable[[Mapping[str, Any], Any], Result] | None = None
     keywords: tuple[str, ...] = field(default_factory=tuple)
+    choices: ChoicesProvider | None = None
 
 
 class RegistryError(Exception):
@@ -79,6 +84,8 @@ class Registry:
             raise RegistryError(f"{op.id}: read-only operations change nothing")
         if op.timeout_s <= 0 or op.timeout_s > 600:
             raise RegistryError(f"{op.id}: timeout out of range")
+        if op.choices is not None and not op.params.params:
+            raise RegistryError(f"{op.id}: a choices list needs parameters to choose")
         self._ops[op.id] = op
         return op
 

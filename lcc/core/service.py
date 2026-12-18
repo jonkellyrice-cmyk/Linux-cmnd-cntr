@@ -72,5 +72,31 @@ class OperationService:
         self.audit.record(receipt)
         return result, receipt
 
+    def options(self, op_id: str) -> tuple[dict[str, list[tuple[str, str]]], str]:
+        """The values the UI may offer for an operation's list parameters, and a message if
+        they could not be read. Same lookup and risk check as run(); nothing is audited,
+        because reading a list changes nothing and runs no operation."""
+        try:
+            op = self.registry.get(op_id)
+        except RegistryError as exc:
+            raise OperationRefused(str(exc)) from None
+        if op.risk > self.max_risk:
+            raise OperationRefused(f"“{op.title}” is not allowed in this version of the app.")
+        if op.choices is None:
+            return {}, ""
+        future = self._pool.submit(op.choices, self.context)
+        try:
+            raw = future.result(timeout=op.timeout_s + 2)
+        except concurrent.futures.TimeoutError:
+            return {}, "The list could not be read in time."
+        except Exception as exc:  # noqa: BLE001 - a missing service becomes a message
+            return {}, str(exc) or type(exc).__name__
+        known = {p.name for p in op.params.params}
+        out: dict[str, list[tuple[str, str]]] = {}
+        for name, items in (raw or {}).items():
+            if name in known:
+                out[name] = [(str(v), str(label)) for v, label in items]
+        return out, ""
+
     def shutdown(self) -> None:
         self._pool.shutdown(wait=False, cancel_futures=True)

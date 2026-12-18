@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 
 from PySide6.QtCore import QObject, QTimer
-from PySide6.QtWidgets import QApplication, QLabel
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QSpinBox
 
 from lcc.input.controls import legend_text
 from lcc.input.driver import ControllerDriver
@@ -109,7 +109,19 @@ class GamepadNavigator(QObject):
     # -- commands --------------------------------------------------------------
 
     def targets(self) -> list:
-        return [card.button for card in self.window.visible_cards() if card.button.isEnabled()]
+        """Focusable stops, top to bottom: each card's choice pickers, then its Run button."""
+        out = []
+        for card in self.window.visible_cards():
+            out += [w for w in getattr(card, "param_widgets", {}).values() if w.isEnabled()]
+            if card.button.isEnabled():
+                out.append(card.button)
+        return out
+
+    @staticmethod
+    def card_of(widget):
+        while widget is not None and not hasattr(widget, "op"):
+            widget = widget.parentWidget()
+        return widget
 
     def focus_target(self, button) -> None:
         if not button.isVisible():
@@ -118,7 +130,7 @@ class GamepadNavigator(QObject):
             QTimer.singleShot(0, lambda: self.focus_target(button) if button.isVisible() else None)
             return
         button.setFocus()
-        self.window.card_scroll.ensureWidgetVisible(button.parentWidget())
+        self.window.card_scroll.ensureWidgetVisible(self.card_of(button) or button.parentWidget())
 
     def dispatch(self, command: str) -> None:
         w = self.window
@@ -146,10 +158,24 @@ class GamepadNavigator(QObject):
             if targets := self.targets():
                 self.focus_target(targets[0])
         elif command == "confirm":
-            if focused in targets:
+            if focused in targets and hasattr(focused, "click"):
                 focused.click()
+            elif focused in targets:  # a choice picker: confirm moves on to the card's Run button
+                card = self.card_of(focused)
+                if card is not None and card.button.isEnabled():
+                    self.focus_target(card.button)
             elif targets:
                 self.focus_target(targets[0])
+        elif command in ("left", "right"):
+            step = -1 if command == "left" else 1
+            if isinstance(focused, QComboBox) and focused.count():
+                focused.setCurrentIndex(max(0, min(focused.count() - 1, focused.currentIndex() + step)))
+            elif isinstance(focused, QSpinBox):
+                focused.stepBy(step)
+        elif command == "toggle_favourite":
+            card = self.card_of(focused)
+            if card is not None and focused in targets:
+                card.star.toggle()
         elif command in ("up", "down"):
             if not targets:
                 return

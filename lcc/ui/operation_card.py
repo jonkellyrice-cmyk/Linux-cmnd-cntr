@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout
+from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSpinBox,
+                               QToolButton, QVBoxLayout)
 
+from lcc.core.params import Choice, IntRange
 from lcc.core.registry import Operation
 from lcc.ui.theme import RISK_COLOURS, badge_style
 
 
 class OperationCard(QFrame):
     run_requested = Signal(str)
+    favourite_toggled = Signal(str)
 
     def __init__(self, op: Operation, parent=None) -> None:
         super().__init__(parent)
@@ -40,16 +43,112 @@ class OperationCard(QFrame):
         self.button.setToolTip(f"Run “{op.title}”")
         self.button.clicked.connect(lambda: self.run_requested.emit(op.id))
 
+        self.star = QToolButton()
+        self.star.setCheckable(True)
+        self.star.setAutoRaise(True)
+        self.star.setAccessibleName(f"Favourite: {op.title}")
+        self.star.toggled.connect(self._star_toggled)
+        self._paint_star(False)
+
+        # Phase 2: one picker per parameter. Lists read at run time start empty and are
+        # filled by set_choices(); the Run button stays off until every value is chosen.
+        self.running = False
+        self.param_widgets: dict[str, QComboBox | QSpinBox] = {}
+        params_row = QHBoxLayout()
+        for p in op.params.params:
+            if isinstance(p, IntRange):
+                w = QSpinBox()
+                w.setRange(p.minimum, p.maximum)
+            else:
+                w = QComboBox()
+                w.setMinimumContentsLength(24)
+                w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                if isinstance(p, Choice):
+                    for value in p.choices:
+                        w.addItem(value, value)
+                else:
+                    w.setPlaceholderText("Loading list…")
+                    w.setEnabled(False)
+                w.currentIndexChanged.connect(lambda _i: self._update_button())
+            w.setAccessibleName(f"{p.label} for {op.title}")
+            w.setToolTip(p.label)
+            self.param_widgets[p.name] = w
+            label = QLabel(p.label + ":")
+            label.setBuddy(w)
+            params_row.addWidget(label)
+            params_row.addWidget(w, 1)
+        self.choices_note = QLabel()
+        self.choices_note.setWordWrap(True)
+        self.choices_note.setVisible(False)
+
+        top = QHBoxLayout()
+        top.addWidget(title, 1)
+        top.addWidget(self.star)
+
         bottom = QHBoxLayout()
         bottom.addWidget(badge)
         bottom.addWidget(effects, 1)
         bottom.addWidget(self.button)
 
         layout = QVBoxLayout(self)
-        layout.addWidget(title)
+        layout.addLayout(top)
         layout.addWidget(summary)
+        if self.param_widgets:
+            layout.addLayout(params_row)
+            layout.addWidget(self.choices_note)
         layout.addLayout(bottom)
+        self._update_button()
 
     def set_running(self, running: bool) -> None:
-        self.button.setEnabled(not running)
+        self.running = running
         self.button.setText("Running…" if running else "Run")
+        self._update_button()
+
+    # -- Phase 2: parameters and favourites --------------------------------------
+
+    def needs_choices(self) -> bool:
+        return any(isinstance(w, QComboBox) and not w.isEnabled() for w in self.param_widgets.values())
+
+    def set_choices(self, choices: dict, message: str = "") -> None:
+        for name, w in self.param_widgets.items():
+            if not isinstance(w, QComboBox) or (name not in choices and w.isEnabled()):
+                continue
+            items = choices.get(name, [])
+            w.clear()
+            for value, label in items:
+                w.addItem(label, value)
+            w.setEnabled(bool(items))
+            w.setPlaceholderText("Nothing to choose from" if not items else "")
+        empty = any(isinstance(w, QComboBox) and w.count() == 0 for w in self.param_widgets.values())
+        note = (f"Could not read the list: {message}" if message
+                else "There is nothing to choose from on this computer." if empty else "")
+        self.choices_note.setText(note)
+        self.choices_note.setVisible(bool(note))
+        self._update_button()
+
+    def values(self) -> dict:
+        out = {}
+        for name, w in self.param_widgets.items():
+            out[name] = w.value() if isinstance(w, QSpinBox) else w.currentData()
+        return out
+
+    def ready(self) -> bool:
+        return all(v is not None for v in self.values().values())
+
+    def _update_button(self) -> None:
+        self.button.setEnabled(not self.running and self.ready())
+
+    def set_favourite(self, on: bool) -> None:
+        self.star.blockSignals(True)
+        self.star.setChecked(on)
+        self.star.blockSignals(False)
+        self._paint_star(on)
+
+    def _star_toggled(self, on: bool) -> None:
+        self._paint_star(on)
+        self.favourite_toggled.emit(self.op.id)
+
+    def _paint_star(self, on: bool) -> None:
+        self.star.setText("★" if on else "☆")
+        self.star.setToolTip("Remove from favourites" if on else "Add to favourites")
+        self.star.setAccessibleDescription("In favourites" if on else "Not in favourites")

@@ -7,6 +7,7 @@ import os
 
 from lcc.backends.dbus import DBusUnavailable
 from lcc.core.model import Effect, KeyValue, Result, RiskLevel, Status, Table
+from lcc.core.params import SYSTEMD_UNIT, Identifier, ParamError, ParamSchema
 from lcc.core.registry import Category, Operation, Registry
 from lcc.operations._common import dbus_unavailable, human_bytes, human_duration, run_program
 from lcc.platform.detect import parse_os_release
@@ -195,6 +196,86 @@ def run_services_failed(_params, ctx) -> Result:
     return Result(r.status, r.summary, r.sections, technical=technical)
 
 
+# ---------------------------------------------------------------- logs for one service (Phase 2)
+
+_ALL_PRIORITIES = {**_PRIORITY, 5: "Notice", 6: "Info", 7: "Debug"}
+SERVICE_LOG_ARGS = ("--boot", "--output=json", "--lines=200", "--no-pager", "--quiet")
+SERVICE_PARAMS = ParamSchema((Identifier("unit", "Service", SYSTEMD_UNIT),))
+MAX_LISTED_SERVICES = 1000
+
+
+def service_log_args(unit: str) -> tuple[str, ...]:
+    # "--unit=" keeps the value attached to its option, so it can never be read as another option.
+    return ("--unit=" + unit,) + SERVICE_LOG_ARGS
+
+
+def build_service_choices(units) -> list[tuple[str, str]]:
+    """(name, "name — description") for each loaded .service unit, sorted by name."""
+
+    out = {}
+    for u in units:
+        name, desc = str(u[0]), str(u[1])
+        if not name.endswith(".service"):
+            continue
+        try:  # offer only names the run will accept
+            SERVICE_PARAMS.validate({"unit": name})
+        except ParamError:
+            continue
+        out[name] = f"{name} — {desc}" if desc else name
+    return sorted(out.items())[:MAX_LISTED_SERVICES]
+
+
+def service_choices(ctx) -> dict:
+    body = ctx.system_bus.call(SYSTEMD, "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+                               "ListUnits")
+    return {"unit": build_service_choices(body[0])}
+
+
+def parse_service_journal(unit: str, text: str) -> Result:
+    rows, statuses = [], []
+    problems = 0
+    for line in text.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        e = json.loads(line)
+        prio = int(e.get("PRIORITY", 6))
+        ts = int(e.get("__REALTIME_TIMESTAMP", 0)) / 1e6
+        when = dt.datetime.fromtimestamp(ts).strftime("%H:%M:%S") if ts else "—"
+        msg = _msg(e.get("MESSAGE")).strip().replace("\n", " ")
+        if len(msg) > 300:
+            msg = msg[:297] + "…"
+        rows.append((when, _ALL_PRIORITIES.get(prio, str(prio)), msg))
+        status = Status.FAILED if prio <= 3 else Status.WARNING if prio == 4 else Status.OK
+        problems += status is not Status.OK
+        statuses.append(status)
+    rows.reverse()
+    statuses.reverse()  # newest first
+    if not rows:
+        return Result(Status.OK, f"{unit} has logged nothing since the computer started.")
+    summary = f"{len(rows)} message(s) from {unit} since the computer started"
+    summary += f", {problems} of them warnings or errors." if problems else "."
+    return Result(Status.WARNING if any(s is Status.FAILED for s in statuses) else Status.OK, summary,
+                  (Table(f"Messages from {unit} (newest first)", ("Time", "Severity", "Message"),
+                         tuple(rows), tuple(statuses)),))
+
+
+def run_service_logs(params, ctx) -> Result:
+    unit = params["unit"]
+    return run_program(ctx, "journalctl", service_log_args(unit), lambda r: parse_service_journal(unit, r.stdout),
+                       timeout=20)
+
+
+def register_phase2(reg: Registry) -> None:
+    reg.register(Operation(
+        id="system.service_logs", title="Show Logs for a Service", category=Category.SYSTEM,
+        summary="Choose a background service and see what it has logged since the computer started (newest first).",
+        risk=RiskLevel.READ_ONLY, effects=(Effect.READS_LOGS,), run=run_service_logs, timeout_s=25,
+        params=SERVICE_PARAMS, choices=service_choices,
+        technical="journalctl --unit=<service> " + " ".join(SERVICE_LOG_ARGS) + "; list from systemd over D-Bus",
+        keywords=("log", "journal", "service", "systemctl", "daemon", "status")))
+
+
 def register(reg: Registry) -> None:
     reg.register(Operation(
         id="system.about", title="About This Computer", category=Category.SYSTEM,
@@ -224,3 +305,4 @@ def register(reg: Registry) -> None:
         summary="Lists background system services that tried to start and failed.",
         risk=RiskLevel.READ_ONLY, effects=(Effect.READS_SYSTEM_STATE,), run=run_services_failed,
         technical="systemd over D-Bus", keywords=("service", "systemctl", "failed", "daemon")))
+    register_phase2(reg)

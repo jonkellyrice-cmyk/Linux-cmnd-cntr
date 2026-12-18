@@ -7,11 +7,11 @@ summaries. The commands used are available under **Technical details**, but you 
 
 The first target is **Bazzite (KDE Plasma, NVIDIA)**; other distributions come later.
 
-> **Status: Phase 1, read-only.** This version only *looks* at your computer. It cannot install,
+> **Status: Phase 2, read-only.** This version only *looks* at your computer. It cannot install,
 > remove, change or delete anything. The operation service refuses every operation above
 > "Read-only", and a test checks that.
 
-## What it can show (Phase 1)
+## What it can show
 
 | Category | Operations |
 |---|---|
@@ -20,8 +20,21 @@ The first target is **Bazzite (KDE Plasma, NVIDIA)**; other distributions come l
 | Graphics | Identify Graphics Cards · NVIDIA Driver & GPU Status |
 | Processes | Show Running Programs · What's Using My Computer? |
 | Network | Show Network Adapters · Show IP Addresses · Show DNS Settings · Check Internet Connection |
-| System | About This Computer · Show Uptime · Show System Versions · Show Recent Warnings · Show Failed Services |
-| Software | Show Installed Apps · Check for Updates |
+| System | About This Computer · Show Uptime · Show System Versions · Show Recent Warnings · Show Failed Services · Show Logs for a Service |
+| Software | Show Installed Apps · Check for Updates · Show App Details |
+
+"Show Logs for a Service" and "Show App Details" let you pick the service or app from a list the
+app reads from your computer.
+
+## Finding and keeping things
+
+- **Search** (Ctrl+K) looks through every operation by name, description and keywords.
+- **Favourites:** press ☆ on any operation; it then appears under *Favourites* in the sidebar.
+- **Recent** lists the last 10 operations you ran, newest first.
+- **Copy** and **Export…** above a result copy it as text or save it as Markdown, JSON or CSV
+  (for spreadsheets).
+
+Favourites and recents are kept in `~/.config/linux-command-center/prefs.json`.
 
 "Check for Updates" contacts the internet to look for app updates; it installs nothing.
 
@@ -56,9 +69,13 @@ documented output format. They are not yet captured from a real Bazzite machine.
 
 ## Gamepad
 
-A gamepad works too: the D-pad or left stick moves between operations, A (✕) runs one,
-X (▢) searches, B (○) goes back, and LB/RB switch category. It needs the SDL3 library;
-without it the app simply runs without gamepad support.
+A gamepad works too: the D-pad or left stick moves between operations, D-pad left/right
+changes a choice in a list, A (✕) runs one, X (▢) searches, Y (△) adds or removes a favourite,
+B (○) goes back, and LB/RB switch category. It needs the SDL3 library; without it the app
+simply runs without gamepad support. Saving an export needs a mouse or keyboard (the file
+dialog does not take gamepad input).
+
+See [`docs/accessibility.md`](docs/accessibility.md) for keyboard use and what has been checked.
 
 ## Origin
 

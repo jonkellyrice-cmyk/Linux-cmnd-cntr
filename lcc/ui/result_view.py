@@ -5,10 +5,11 @@ import time
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QFont
-from PySide6.QtWidgets import (QAbstractItemView, QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel,
-                               QPlainTextEdit, QProgressBar, QScrollArea, QTableWidget, QTableWidgetItem,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout,
+                               QHeaderView, QLabel, QPlainTextEdit, QProgressBar, QScrollArea, QTableWidget,
+                               QTableWidgetItem, QToolButton, QVBoxLayout, QWidget)
 
+from lcc.core.export import FORMATS, render
 from lcc.core.model import Gauge, KeyValue, Result, Status, Table
 from lcc.ui.theme import STATUS_COLOURS, STATUS_SYMBOLS, rgba, tint
 
@@ -113,8 +114,26 @@ class ResultView(QWidget):
         self.details.setMinimumHeight(160)
         self.details_button.toggled.connect(self._toggle_details)
 
+        # Phase 2: copy or save the result shown.
+        self.current: tuple[str, Result, str] | None = None
+        self.copy_button = QToolButton()
+        self.copy_button.setText("Copy")
+        self.copy_button.setAccessibleName("Copy result as text")
+        self.copy_button.setToolTip("Copy this result to the clipboard (Markdown)")
+        self.copy_button.clicked.connect(self.copy_result)
+        self.export_button = QToolButton()
+        self.export_button.setText("Export…")
+        self.export_button.setAccessibleName("Export result to a file")
+        self.export_button.setToolTip("Save this result as Markdown, JSON or CSV")
+        self.export_button.clicked.connect(self.export_dialog)
+        actions = QHBoxLayout()
+        actions.addStretch(1)
+        actions.addWidget(self.copy_button)
+        actions.addWidget(self.export_button)
+
         inner = QWidget()
         inner_lay = QVBoxLayout(inner)
+        inner_lay.addLayout(actions)
         inner_lay.addWidget(self.status_label)
         inner_lay.addWidget(self.meta_label)
         inner_lay.addLayout(self.sections)
@@ -142,6 +161,7 @@ class ResultView(QWidget):
         self.meta_label.setText("Read-only operations only look at your computer; they never change it.")
         self.details_button.setVisible(False)
         self.details.setVisible(False)
+        self._set_current(None)
 
     def show_running(self, title: str) -> None:
         _clear(self.sections)
@@ -150,6 +170,7 @@ class ResultView(QWidget):
         self.meta_label.setText("")
         self.details_button.setVisible(False)
         self.details.setVisible(False)
+        self._set_current(None)
 
     def show_result(self, title: str, result: Result, seconds: float | None = None) -> None:
         _clear(self.sections)
@@ -175,3 +196,45 @@ class ResultView(QWidget):
         self.details_button.setVisible(True)
         self.details_button.setChecked(False)
         self.details.setVisible(False)
+        self._set_current((title, result, f"{time.strftime('%Y-%m-%d')} {when}"))
+
+    # -- Phase 2: copy and export -------------------------------------------------
+
+    def _set_current(self, current) -> None:
+        self.current = current
+        self.copy_button.setEnabled(current is not None)
+        self.export_button.setEnabled(current is not None)
+
+    def text(self, fmt: str = "markdown") -> str:
+        if self.current is None:
+            return ""
+        title, result, when = self.current
+        return render(fmt, title, result, when)
+
+    def copy_result(self) -> None:
+        if self.current is not None:
+            QApplication.clipboard().setText(self.text("markdown"))
+
+    def export_to(self, path: str, fmt: str | None = None) -> None:
+        """Write the current result to `path`; the format comes from `fmt` or the file extension."""
+        if fmt is None:
+            ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
+            fmt = {"md": "markdown", "json": "json", "csv": "csv"}.get(ext, "markdown")
+        with open(path, "w", encoding="utf-8", newline="") as fh:
+            fh.write(self.text(fmt))
+
+    def export_dialog(self) -> None:
+        if self.current is None:
+            return
+        filters = {"Markdown (*.md)": "markdown", "JSON (*.json)": "json", "CSV for spreadsheets (*.csv)": "csv"}
+        safe = "".join(c if c.isalnum() else "-" for c in self.current[0]).strip("-").lower() or "result"
+        path, chosen = QFileDialog.getSaveFileName(self, "Export result", safe + ".md", ";;".join(filters))
+        if not path:
+            return
+        fmt = filters.get(chosen, "markdown")
+        if "." not in path.rsplit("/", 1)[-1]:
+            path += FORMATS[fmt]
+        try:
+            self.export_to(path, fmt)
+        except OSError as exc:
+            self.meta_label.setText(f"Could not save the file: {exc.strerror or exc}")
