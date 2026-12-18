@@ -8,10 +8,11 @@ from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QScrollArea,
                                QSplitter, QVBoxLayout, QWidget)
 
-from lcc.core.model import Result, Status
+from lcc.core.model import Result, RiskLevel, Status
 from lcc.core.prefs import MemoryPrefsStore, PrefsStore
 from lcc.core.registry import Category, Registry
-from lcc.core.service import OperationRefused, OperationService
+from lcc.core.service import CONFIRM_AT, OperationRefused, OperationService
+from lcc.ui.confirm_dialog import ConfirmDialog
 from lcc.ui.gamepad import GamepadNavigator
 from lcc.ui.operation_card import OperationCard
 from lcc.ui.result_view import ResultView
@@ -24,26 +25,30 @@ _CATEGORY_ICONS = {
     Category.STORAGE: "drive-harddisk", Category.HARDWARE: "computer", Category.GRAPHICS: "video-display",
     Category.PROCESSES: "utilities-system-monitor", Category.NETWORK: "network-wired",
     Category.SOFTWARE: "system-software-install", Category.SYSTEM: "preferences-system",
+    Category.MAINTENANCE: "system-software-update",
 }
 
 
 class _Signals(QObject):
     finished = Signal(str, object, float)
     options = Signal(str, object, str)
+    previewed = Signal(str, object, str)
 
 
 class _Job(QRunnable):
     """Runs one operation through the service on a worker thread."""
 
-    def __init__(self, service: OperationService, op_id: str, params: dict | None = None) -> None:
+    def __init__(self, service: OperationService, op_id: str, params: dict | None = None,
+                 confirmation: str | None = None) -> None:
         super().__init__()
         self.service, self.op_id, self.params = service, op_id, params or {}
+        self.confirmation = confirmation
         self.signals = _Signals()
 
     def run(self) -> None:
         start = time.monotonic()
         try:
-            result, _receipt = self.service.run(self.op_id, self.params)
+            result, _receipt = self.service.run(self.op_id, self.params, confirmation=self.confirmation)
         except OperationRefused as exc:
             result = Result(Status.FAILED, f"Not allowed: {exc}")
         except Exception as exc:  # noqa: BLE001 - never crash the UI
@@ -69,6 +74,28 @@ class _OptionsJob(QRunnable):
         self.signals.options.emit(self.op_id, choices, message)
 
 
+class _PreviewJob(QRunnable):
+    """Phase 3: makes an operation's read-only preview and confirmation token on a worker thread."""
+
+    def __init__(self, service: OperationService, op_id: str, params: dict) -> None:
+        super().__init__()
+        self.service, self.op_id, self.params = service, op_id, params
+        self.signals = _Signals()
+
+    def run(self) -> None:
+        try:
+            result, token = self.service.preview(self.op_id, self.params)
+        except OperationRefused as exc:
+            result, token = Result(Status.FAILED, f"Not allowed: {exc}"), ""
+        except Exception as exc:  # noqa: BLE001
+            result, token = Result(Status.FAILED, "The preview failed.", technical=f"{type(exc).__name__}: {exc}"), ""
+        self.signals.previewed.emit(self.op_id, result, token)
+
+
+MAINTENANCE_OFF_NOTE = ("Maintenance is off. To use this, start the app with maintenance turned on "
+                        "(linux-command-center --enable-maintenance).")
+
+
 class MainWindow(QMainWindow):
     def __init__(self, registry: Registry, service: OperationService, subtitle: str = "",
                  prefs_store: PrefsStore | None = None) -> None:
@@ -80,6 +107,8 @@ class MainWindow(QMainWindow):
         self.loading_choices: set[str] = set()
         self.cards: dict[str, OperationCard] = {}
         self.running: set[str] = set()
+        self.confirm_dialog: ConfirmDialog | None = None  # Phase 3: at most one open
+        self._preview_params: dict[str, dict] = {}
         self.pool = QThreadPool(self)
         self.setWindowTitle(APP_TITLE)
         self.resize(1200, 820)
@@ -174,10 +203,11 @@ class MainWindow(QMainWindow):
                 card.favourite_toggled.connect(self.toggle_favourite)
                 self.cards[op.id] = card
             card.set_running(op.id in self.running)
+            card.set_allowed(op.risk <= self.service.max_risk, MAINTENANCE_OFF_NOTE)
             card.set_favourite(op.id in self.prefs.favourites)
             self.card_layout.addWidget(card)
             card.show()
-            if card.needs_choices():
+            if card.needs_choices() and card.allowed:
                 self.load_choices(op.id)
         if not ops:
             empty = {_FAVOURITES: "No favourites yet. Press ☆ on an operation to add it here.",
@@ -192,24 +222,61 @@ class MainWindow(QMainWindow):
     # -- running --------------------------------------------------------------
 
     def run_operation(self, op_id: str) -> None:
-        if op_id in self.running:
+        if op_id in self.running or self.confirm_dialog is not None:
             return
         op = self.registry.get(op_id)
         card = self.cards.get(op_id)
         params = card.values() if card is not None else {}
-        self.running.add(op_id)
-        if card is not None:
-            card.set_running(True)
-        self.result_view.show_running(op.title)
-        job = _Job(self.service, op_id, params)
-        job.signals.finished.connect(self._finished)
+        self._set_running(op_id, True)
         self._last_requested = op_id
+        # Phase 3: a moderate operation is previewed and confirmed first. Anything over the
+        # session ceiling goes straight to the service, which refuses it.
+        if CONFIRM_AT <= op.risk <= self.service.max_risk:
+            self.result_view.show_running(f"Preview: {op.title}")
+            job = _PreviewJob(self.service, op_id, params)
+            self._preview_params[op_id] = params
+            job.signals.previewed.connect(self._previewed)  # a bound slot, so it runs on the GUI thread
+            self.pool.start(job)
+            return
+        self._start_run(op_id, params)
+
+    def _set_running(self, op_id: str, on: bool) -> None:
+        (self.running.add if on else self.running.discard)(op_id)
+        if op_id in self.cards:
+            self.cards[op_id].set_running(on)
+
+    def _start_run(self, op_id: str, params: dict, confirmation: str | None = None) -> None:
+        op = self.registry.get(op_id)
+        note = "This can take several minutes. You can keep using the app." if op.risk >= RiskLevel.LOW else ""
+        self.result_view.show_running(op.title, note)
+        job = _Job(self.service, op_id, params, confirmation)
+        job.signals.finished.connect(self._finished)
         self.pool.start(job)
 
+    def _previewed(self, op_id: str, result: Result, token: str) -> None:
+        op = self.registry.get(op_id)
+        params = self._preview_params.pop(op_id, {})
+        if not token:
+            self._set_running(op_id, False)
+            self.result_view.show_result(f"{op.title} (preview)", Result(
+                result.status, f"Nothing was done. {result.summary}", result.sections,
+                result.technical, result.raw_output))
+            return
+        dialog = self.confirm_dialog = ConfirmDialog(op, result, self)
+
+        def done(code: int) -> None:
+            self.confirm_dialog = None
+            dialog.deleteLater()
+            if code == ConfirmDialog.Accepted:
+                self._start_run(op_id, params, token)
+            else:
+                self._set_running(op_id, False)
+                self.result_view.show_result(op.title, Result(Status.OK, "Cancelled. Nothing was changed."))
+        dialog.finished.connect(done)
+        dialog.open()
+
     def _finished(self, op_id: str, result: Result, seconds: float) -> None:
-        self.running.discard(op_id)
-        if op_id in self.cards:
-            self.cards[op_id].set_running(False)
+        self._set_running(op_id, False)
         # Only show the result the user asked for most recently.
         if getattr(self, "_last_requested", op_id) == op_id:
             self.result_view.show_result(self.registry.get(op_id).title, result, seconds)

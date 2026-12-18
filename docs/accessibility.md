@@ -20,6 +20,7 @@ What has been checked, how, and what still needs a person. "Automated" means a t
 |---|---|
 | Switch category, reach a choice list, change it, run, favourite: gamepad only | Automated with a simulated pad (`test_gamepad_only_walkthrough`) |
 | Input pauses while a dialog or another window is in front | Automated (Phase 1b) |
+| Confirmation dialog: move between Cancel and Confirm, confirm, cancel with B (Phase 3) | Automated with a simulated pad (`test_gamepad_in_dialog`); Cancel has the focus when it opens |
 | Saving an export | **Not possible by gamepad:** the file dialog takes no gamepad input. Copy works from the keyboard or mouse. |
 | A real controller on Bazzite, in Desktop and Gaming Mode | **Not checked** (no device here) |
 
@@ -33,5 +34,7 @@ What has been checked, how, and what still needs a person. "Automated" means a t
 | Orca (or KDE's screen reader setup) reads the window sensibly | **Not checked** |
 | Readable in KDE's dark and light themes; the focused control is easy to see from a couch | **Not checked** on a real display |
 | Larger system font sizes do not clip cards or results | **Not checked** |
+| Confirmation dialog and the "maintenance is off" note read sensibly with a screen reader (Phase 3) | **Not checked** |
+| The system's own permission prompt appears above the app, also in Gaming Mode (Phase 3) | **Not checked** |
 
 The unchecked rows need the owner's machine. They are the Phase 2 exit criteria still open.

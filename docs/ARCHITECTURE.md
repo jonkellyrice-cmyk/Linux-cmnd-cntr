@@ -23,9 +23,12 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
 
 1. **Trusted catalogue.** Operations are Python objects in `lcc/operations`. Nothing loaded from a
    file can add an operation, raise its privileges or lower its risk class.
-2. **Risk ceiling.** `lcc/core/service.py: MAX_ENABLED_RISK = READ_ONLY`. The service refuses
-   anything above it, before any code of the operation runs. Raising it is a reviewed change in a
-   later phase, never a setting. (`tests/core/test_service.py`)
+2. **Risk ceiling.** `lcc/core/service.py: MAX_ENABLED_RISK = MODERATE` (raised from `READ_ONLY` in
+   Phase 3). The service refuses anything above it, before any code of the operation runs; High and
+   Destructive stay refused. Raising it again is a reviewed change in a later phase, never a
+   setting. Each session also has its own ceiling, at or below the build's: the app starts
+   **read-only** and only uses `MODERATE` when started with `--enable-maintenance`
+   (`lcc/ui/app.py: session_ceiling`). (`tests/core/test_service.py`, `tests/ui/test_confirm_ui.py`)
 3. **Typed parameters.** Unknown keys, wrong types, out-of-range numbers, option-like values
    (`-x`), path characters and shell metacharacters are rejected. (`tests/core/test_params.py`)
 4. **No shell.** `lcc/backends/exec.py` runs only programs on its allowlist, from fixed absolute
@@ -51,11 +54,37 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
    are prefixed with an apostrophe, because values such as process names come from the system.
    (`tests/core/test_export.py`)
 
-## Privileged work (later phases)
+10. **Preview and confirm (Phase 3).** An operation of moderate risk must have a read-only
+    `preview` and a `fingerprint` (a short read-only description of the state it acts on). The
+    service runs it only with a confirmation token from `OperationService.preview()`: single use,
+    tied to the same operation and parameters, valid for 10 minutes, and refused if the fingerprint
+    is different just before running. A failed preview gives no token. Refusals are audited.
+    The UI's confirmation dialog decides nothing; it only passes the token on.
+    (`tests/core/test_confirmation.py`, `tests/operations/test_maintenance.py`)
+11. **Receipts (Phase 3).** Anything that changes something (Low and above) must say whether it can
+    be undone (the registry refuses `NOT_APPLICABLE`), and its result ends with a Receipt section:
+    operation, start, finish, outcome and how to undo. The audit log records confirmed runs as
+    such. (`tests/core/test_service.py`)
 
-No root helper exists. Phases 3–4 are planned as clients of the system services that already
-check Polkit on every call (rpm-ostreed, Flatpak, UDisks2, systemd, NetworkManager). A custom
-helper is only considered if an operation has no such service, and it gets its own review.
+## Privileged work
+
+No root helper exists, and the app never runs as root or handles a password.
+
+Phase 3 maintenance runs the ordinary `flatpak` and `rpm-ostree` programs (already on the exec
+allowlist) as the user. They are themselves clients of the system services that check Polkit on
+every call (Flatpak's system helper, rpm-ostreed), so Polkit, through the desktop's own prompt,
+decides whether the change is allowed. This differs from the Phase 0 plan of calling those D-Bus
+services directly: Flatpak's system helper has no public, stable D-Bus API for clients, and
+rpm-ostreed's needs its own transaction protocol. Using the programs keeps authorisation the same
+(Polkit, per call) with much less new code. Direct D-Bus can replace it later.
+
+`flatpak` runs with `-y` and never `--noninteractive`, because that flag also tells Flatpak not to
+let Polkit ask, so a system-wide change could only fail. Programs still run with no terminal
+(stdin is `/dev/null`); the permission prompt comes from the desktop's Polkit agent, not a
+terminal. **That this works on Bazzite is not yet verified.**
+
+Phase 4 (UDisks2, systemd, NetworkManager) follows the same rule. A custom helper is only
+considered if an operation has no such service, and it gets its own review.
 
 ## Gamepad
 
@@ -70,11 +99,15 @@ button, so a gamepad can do nothing the mouse cannot, and every run still goes t
 |---|---|
 | D-pad / left stick up, down | Move between choice lists and Run buttons (up from the first goes to search) |
 | D-pad left, right | Change the focused choice (Phase 2) |
-| A (✕) | Run the focused operation; on a choice list, move to that card's Run button |
+| A (✕) | Run (or preview) the focused operation; on a choice list, move to that card's Run button |
 | Y (△) | Add or remove the focused operation from favourites (Phase 2) |
 | B (○) | Clear the search; if empty, go to the category list |
 | X (▢) | Search |
 | LB / RB | Previous / next category |
+
+In the Phase 3 confirmation dialog, the pad is used for that dialog only: the D-pad moves between
+**Cancel** and **Confirm**, A presses the focused button, and B cancels. Cancel has the focus when the
+dialog opens, and a button held when it opens must be released before it counts.
 
 ## Open decisions
 

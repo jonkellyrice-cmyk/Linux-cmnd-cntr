@@ -85,9 +85,16 @@ class GamepadNavigator(QObject):
             self.driver = None
 
     def context(self):
-        """'main' while the window may take gamepad input, otherwise None."""
+        """'main' while the window may take gamepad input, 'confirm' while the window's own
+        confirmation dialog is open (Phase 3), otherwise None."""
         w = self.window
-        if self.closed or not w.isVisible() or not w.isActiveWindow():
+        if self.closed or not w.isVisible():
+            return None
+        dialog = getattr(w, "confirm_dialog", None)
+        if dialog is not None and dialog.isVisible() and QApplication.activeModalWidget() is dialog \
+                and QApplication.activePopupWidget() is None:
+            return "confirm"
+        if not w.isActiveWindow():
             return None
         if QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None:
             return None
@@ -138,6 +145,9 @@ class GamepadNavigator(QObject):
         self.legend.setText(legend_text(labels))
         self.legend.setVisible(True)
         focused = QApplication.focusWidget()
+        if self.context() == "confirm":
+            self.dispatch_confirm(command, focused)
+            return
         targets = self.targets()
         if command == "focus_search":
             w.search.setFocus()
@@ -189,3 +199,20 @@ class GamepadNavigator(QObject):
                 w.search.setFocus()
             else:
                 self.focus_target(targets[index - 1])
+
+    def dispatch_confirm(self, command: str, focused) -> None:
+        """Phase 3: in the confirmation dialog, move between Cancel and Confirm, press the
+        focused one, or cancel with Back. Nothing here confirms without a deliberate press."""
+        dialog = self.window.confirm_dialog
+        buttons = dialog.buttons()
+        if command == "back":
+            dialog.reject()
+        elif command == "confirm":
+            if focused in buttons:
+                focused.click()
+            else:
+                buttons[0].setFocus()
+        elif command in ("left", "right", "up", "down"):
+            index = buttons.index(focused) if focused in buttons else 0
+            step = -1 if command in ("left", "up") else 1
+            buttons[max(0, min(len(buttons) - 1, index + step))].setFocus()

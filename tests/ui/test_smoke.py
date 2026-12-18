@@ -37,7 +37,8 @@ class Smoke(unittest.TestCase):
                                RiskLevel.MODERATE, (Effect.READS_SYSTEM_STATE,),
                                lambda p, c: Result(Status.OK, "should never run"),
                                reversible=Reversibility.NONE, preview=lambda p, c: Result(Status.OK, "p")))
-        self.service = OperationService(reg, None, NullAuditLog())
+        # Phase 3: the app's default session is read-only, so the moderate demo op is refused.
+        self.service = OperationService(reg, None, NullAuditLog(), max_risk=RiskLevel.READ_ONLY)
         self.win = MainWindow(reg, self.service)
         self.win.show()
 
@@ -83,7 +84,7 @@ class Smoke(unittest.TestCase):
     def test_real_catalogue_loads_in_window(self):
         from lcc.ui.main_window import MainWindow
         w = MainWindow(self.real, self.service)
-        self.assertEqual(len(w.visible_operations()), 25)
+        self.assertEqual(len(w.visible_operations()), 31)  # 25 + 6 maintenance (Phase 3)
         w.close()
 
 

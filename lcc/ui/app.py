@@ -1,6 +1,7 @@
 """Builds the application: context, registry, service, window."""
 from __future__ import annotations
 
+import argparse
 import sys
 
 from PySide6.QtCore import QTimer
@@ -8,6 +9,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from lcc import __version__
+from lcc.core.model import RiskLevel
 from lcc.core.prefs import PrefsStore
 from lcc.core.service import OperationService
 from lcc.operations import build_registry
@@ -17,17 +19,37 @@ from lcc.ui.main_window import APP_TITLE, MainWindow
 APP_ID = "io.github.jonkellyrice.LinuxCommandCenter"
 
 
+def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
+    """Our own options; everything else is left for Qt."""
+    parser = argparse.ArgumentParser(prog="linux-command-center", add_help=True)
+    parser.add_argument("--enable-maintenance", action="store_true",
+                        help="allow low and moderate maintenance (app installs and updates, system update "
+                             "and rollback) for this session; every change is previewed and confirmed first")
+    return parser.parse_known_args(argv)
+
+
+def session_ceiling(args: argparse.Namespace) -> RiskLevel:
+    """Phase 3: read-only unless maintenance was asked for when the app was started.
+    Never above the build ceiling; the service refuses that anyway."""
+    return RiskLevel.MODERATE if args.enable_maintenance else RiskLevel.READ_ONLY
+
+
 def main(argv: list[str] | None = None) -> int:
-    app = QApplication(argv if argv is not None else sys.argv)
+    argv = list(argv if argv is not None else sys.argv)
+    args, qt_argv = parse_args(argv[1:])
+    app = QApplication(argv[:1] + qt_argv)
     app.setApplicationName(APP_TITLE)
     app.setApplicationVersion(__version__)
     app.setDesktopFileName(APP_ID)
     app.setWindowIcon(QIcon.fromTheme("utilities-system-monitor"))
     ctx = Context.default()
     registry = build_registry()
-    service = OperationService(registry, ctx)
-    window = MainWindow(registry, service, subtitle=f"{ctx.platform.description} · version {__version__} · "
-                                                    "read-only mode", prefs_store=PrefsStore())
+    ceiling = session_ceiling(args)
+    service = OperationService(registry, ctx, max_risk=ceiling)
+    mode = "maintenance on (changes are previewed and confirmed)" if ceiling > RiskLevel.READ_ONLY \
+        else "read-only mode"
+    window = MainWindow(registry, service, subtitle=f"{ctx.platform.description} · version {__version__} · {mode}",
+                        prefs_store=PrefsStore())
     window.show()
     QTimer.singleShot(0, window.gamepad.start)
     return app.exec()

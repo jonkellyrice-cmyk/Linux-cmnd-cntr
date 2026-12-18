@@ -32,7 +32,9 @@ class OperationCard(QFrame):
         badge = QLabel(op.risk.label)
         badge.setStyleSheet(badge_style(RISK_COLOURS[op.risk]))
         badge.setToolTip("This operation only looks at your computer; it changes nothing."
-                         if int(op.risk) == 0 else op.risk.label)
+                         if int(op.risk) == 0 else
+                         f"{op.risk.label}: {op.reversible.value}. You see a preview and confirm first."
+                         if int(op.risk) >= 2 else f"{op.risk.label}: {op.reversible.value}.")
         effects = QLabel(" · ".join(e.value for e in op.effects))
         effects.setStyleSheet("color: palette(placeholder-text);")
         effects.setWordWrap(True)
@@ -53,6 +55,7 @@ class OperationCard(QFrame):
         # Phase 2: one picker per parameter. Lists read at run time start empty and are
         # filled by set_choices(); the Run button stays off until every value is chosen.
         self.running = False
+        self.allowed = True  # Phase 3: False when the operation is above the session's risk ceiling
         self.param_widgets: dict[str, QComboBox | QSpinBox] = {}
         params_row = QHBoxLayout()
         for p in op.params.params:
@@ -96,12 +99,24 @@ class OperationCard(QFrame):
         if self.param_widgets:
             layout.addLayout(params_row)
             layout.addWidget(self.choices_note)
+        self.allowed_note = QLabel()
+        self.allowed_note.setWordWrap(True)
+        self.allowed_note.setVisible(False)
+        layout.addWidget(self.allowed_note)
         layout.addLayout(bottom)
+        if int(op.risk) >= 2:
+            self.button.setText("Preview…")
         self._update_button()
 
     def set_running(self, running: bool) -> None:
         self.running = running
-        self.button.setText("Running…" if running else "Run")
+        self.button.setText("Running…" if running else "Preview…" if int(self.op.risk) >= 2 else "Run")
+        self._update_button()
+
+    def set_allowed(self, allowed: bool, note: str = "") -> None:
+        self.allowed = allowed
+        self.allowed_note.setText("" if allowed else note)
+        self.allowed_note.setVisible(not allowed)
         self._update_button()
 
     # -- Phase 2: parameters and favourites --------------------------------------
@@ -136,7 +151,7 @@ class OperationCard(QFrame):
         return all(v is not None for v in self.values().values())
 
     def _update_button(self) -> None:
-        self.button.setEnabled(not self.running and self.ready())
+        self.button.setEnabled(self.allowed and not self.running and self.ready())
 
     def set_favourite(self, on: bool) -> None:
         self.star.blockSignals(True)
