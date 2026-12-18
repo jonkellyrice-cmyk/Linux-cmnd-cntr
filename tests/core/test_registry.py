@@ -43,16 +43,34 @@ class BuiltInCatalogue(unittest.TestCase):
         self.reg = build_registry()
 
     def test_catalogue_is_complete(self):
-        # 23 from Phase 1, plus 2 list-based operations from Phase 2.
-        self.assertEqual(len(self.reg.all()), 25)
-        for op_id in ("system.service_logs", "software.app_details"):
+        # 23 from Phase 1, 2 list-based operations from Phase 2, 6 maintenance operations from Phase 3.
+        self.assertEqual(len(self.reg.all()), 31)
+        for op_id in ("system.service_logs", "software.app_details",
+                      "maintenance.install_app", "maintenance.remove_app"):
             self.assertIsNotNone(self.reg.get(op_id).choices)
 
-    def test_every_builtin_operation_is_read_only(self):
+    # Changed in Phase 3: this test was "every built-in operation is read-only". Phase 3 adds
+    # low and moderate maintenance operations, so it now says: everything outside Maintenance
+    # is still read-only, and nothing anywhere is above moderate.
+    def test_only_maintenance_changes_anything(self):
         for op in self.reg.all():
             with self.subTest(op=op.id):
-                self.assertIs(op.risk, RiskLevel.READ_ONLY)
-                self.assertIs(op.reversible, Reversibility.NOT_APPLICABLE)
+                self.assertLessEqual(op.risk, RiskLevel.MODERATE)
+                if op.category is not Category.MAINTENANCE:
+                    self.assertIs(op.risk, RiskLevel.READ_ONLY)
+                    self.assertIs(op.reversible, Reversibility.NOT_APPLICABLE)
+                else:
+                    self.assertGreaterEqual(op.risk, RiskLevel.LOW)
+                    self.assertIsNot(op.reversible, Reversibility.NOT_APPLICABLE)
+                    self.assertTrue(op.undo_hint)
+
+    def test_moderate_operations_have_preview_and_fingerprint(self):
+        moderate = [op for op in self.reg.all() if op.risk is RiskLevel.MODERATE]
+        self.assertEqual(len(moderate), 5)
+        for op in moderate:
+            with self.subTest(op=op.id):
+                self.assertIsNotNone(op.preview)
+                self.assertIsNotNone(op.fingerprint)
 
     def test_every_operation_explains_itself(self):
         for op in self.reg.all():

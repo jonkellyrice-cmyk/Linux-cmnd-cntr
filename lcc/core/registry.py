@@ -22,6 +22,7 @@ class Category(Enum):
     NETWORK = "Network"
     SOFTWARE = "Software"
     SYSTEM = "System"
+    MAINTENANCE = "Maintenance"  # Phase 3: changes things; off unless the app is started with maintenance on
 
 
 class Reversibility(Enum):
@@ -59,6 +60,12 @@ class Operation:
     preview: Callable[[Mapping[str, Any], Any], Result] | None = None
     keywords: tuple[str, ...] = field(default_factory=tuple)
     choices: ChoicesProvider | None = None
+    # Phase 3: a short read-only description of the state an operation acts on (e.g. the
+    # deployment a rollback would boot). Taken at preview and again just before running;
+    # if it differs, the service refuses to run.
+    fingerprint: Callable[[Mapping[str, Any], Any], str] | None = None
+    # Phase 3: how to undo or recover, in plain words, for the receipt.
+    undo_hint: str = ""
 
 
 class RegistryError(Exception):
@@ -82,7 +89,9 @@ class Registry:
             raise RegistryError(f"{op.id}: moderate-risk and higher operations need a preview")
         if op.risk == RiskLevel.READ_ONLY and op.reversible is not Reversibility.NOT_APPLICABLE:
             raise RegistryError(f"{op.id}: read-only operations change nothing")
-        if op.timeout_s <= 0 or op.timeout_s > 600:
+        if op.risk >= RiskLevel.LOW and op.reversible is Reversibility.NOT_APPLICABLE:
+            raise RegistryError(f"{op.id}: an operation that changes something must say whether it can be undone")
+        if op.timeout_s <= 0 or op.timeout_s > 3600:
             raise RegistryError(f"{op.id}: timeout out of range")
         if op.choices is not None and not op.params.params:
             raise RegistryError(f"{op.id}: a choices list needs parameters to choose")

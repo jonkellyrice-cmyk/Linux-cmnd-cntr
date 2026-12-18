@@ -163,11 +163,11 @@ class ResultView(QWidget):
         self.details.setVisible(False)
         self._set_current(None)
 
-    def show_running(self, title: str) -> None:
+    def show_running(self, title: str, note: str = "") -> None:
         _clear(self.sections)
         self.status_label.setText(f"Running “{title}”…")
         self.status_label.setStyleSheet("")
-        self.meta_label.setText("")
+        self.meta_label.setText(note)
         self.details_button.setVisible(False)
         self.details.setVisible(False)
         self._set_current(None)

@@ -7,9 +7,11 @@ summaries. The commands used are available under **Technical details**, but you 
 
 The first target is **Bazzite (KDE Plasma, NVIDIA)**; other distributions come later.
 
-> **Status: Phase 2, read-only.** This version only *looks* at your computer. It cannot install,
-> remove, change or delete anything. The operation service refuses every operation above
-> "Read-only", and a test checks that.
+> **Status: Phase 3, maintenance off by default.** Started normally, this version only *looks*
+> at your computer. Maintenance (installing, removing and updating apps, updating or rolling back
+> the system) is available only when the app is started with `--enable-maintenance`, and every
+> change is previewed and confirmed first. Phase 3 has **not yet been tested on a real system or
+> a Bazzite VM**: do not turn maintenance on outside a test VM until that test has passed.
 
 ## What it can show
 
@@ -22,6 +24,8 @@ The first target is **Bazzite (KDE Plasma, NVIDIA)**; other distributions come l
 | Network | Show Network Adapters · Show IP Addresses · Show DNS Settings · Check Internet Connection |
 | System | About This Computer · Show Uptime · Show System Versions · Show Recent Warnings · Show Failed Services · Show Logs for a Service |
 | Software | Show Installed Apps · Check for Updates · Show App Details |
+
+| Maintenance (Phase 3, off by default) | Update Apps · Install an App · Remove an App · Update the System · Roll Back the System · Clean Up Package Lists |
 
 "Show Logs for a Service" and "Show App Details" let you pick the service or app from a list the
 app reads from your computer.
@@ -45,6 +49,32 @@ application's own code, never in a configuration file, and is enforced by the op
 not by hiding buttons. Programs are run from fixed, root-owned paths with argument lists. No shell
 is ever used, so nothing typed into the app can become a command. See
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Maintenance (Phase 3)
+
+```
+python3 -m lcc --enable-maintenance
+```
+
+Without that switch, maintenance cards are shown but their buttons are off, and the operation
+service refuses them anyway. With it:
+
+- **Low-risk** operations (Clean Up Package Lists) run when you press Run, and the result ends
+  with a receipt: what ran, when, the outcome and how to undo it.
+- **Moderate** operations (everything else) show a **Preview…** button. The preview only reads;
+  it shows exactly what would change. A confirmation window then shows the preview, what it
+  changes, whether it can be undone, and a reminder that the system may ask for permission.
+  **Cancel** has the focus, so pressing Enter or A by accident changes nothing.
+- The system asks for permission in **its own window** (Polkit) when a change needs it. The app
+  never asks for or sees your password, and never runs as administrator.
+- If anything changed between the preview and your confirmation (for example a new update
+  arrived), nothing is done and you are asked to preview again. A preview is valid for 10
+  minutes and only once.
+- A system update installs the new version beside the current one; nothing changes until you
+  restart, and the old version stays available (“Roll Back the System”, or the startup menu).
+- Removing an app keeps your files and settings for it.
+
+Long operations can take several minutes. There is no progress bar or Cancel button yet.
 
 ## Running from source (development)
 

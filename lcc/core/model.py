@@ -40,6 +40,10 @@ class Effect(Enum):
     READS_NETWORK_STATE = "Reads network settings"
     READS_SOFTWARE = "Reads installed software"
     CONTACTS_INTERNET = "Contacts the internet"
+    # Phase 3: operations that change the computer.
+    CHANGES_APPS = "Installs, updates or removes apps"
+    CHANGES_SYSTEM = "Changes the operating system (takes effect after a restart)"
+    DELETES_CACHE = "Deletes cached files that are downloaded again when needed"
 
 
 class Status(Enum):

@@ -1,5 +1,10 @@
 """OperationService: the single entry point for running an operation.
 
+Phase 3: operations of moderate risk run only with a confirmation token from
+`preview()`: single use, tied to the same parameters, valid for 10 minutes, and
+refused if the operation's fingerprint of the system changed since the preview.
+Operations that change anything get a receipt section in their result.
+
 The UI calls `run(op_id, params)`. The service looks the operation up in the
 trusted registry, validates parameters, applies the risk policy, runs it with
 an overall time limit, turns any failure into a structured result, and records
@@ -8,17 +13,32 @@ a receipt. The UI holds no security decisions of its own.
 from __future__ import annotations
 
 import concurrent.futures
+import secrets
+import threading
 import time
+from dataclasses import dataclass
 from typing import Any, Mapping
 
 from lcc.core.audit import AuditLog
-from lcc.core.model import Receipt, Result, RiskLevel, Status
+from lcc.core.model import KeyValue, Receipt, Result, RiskLevel, Status
 from lcc.core.params import ParamError
 from lcc.core.registry import Registry, RegistryError
 
-# Phase 1: only read-only operations may run. Raising this is a reviewed change
-# in a later phase, never a setting.
-MAX_ENABLED_RISK = RiskLevel.READ_ONLY
+# The highest risk this build can run. Phase 3 raised it from READ_ONLY to MODERATE
+# (low and moderate maintenance: app installs and updates, system update and rollback).
+# Raising it again is a reviewed change in a later phase, never a setting. A session
+# may run with a lower ceiling (the app defaults to READ_ONLY unless maintenance is on).
+MAX_ENABLED_RISK = RiskLevel.MODERATE
+CONFIRM_AT = RiskLevel.MODERATE
+CONFIRMATION_TTL_S = 600
+
+
+@dataclass(frozen=True)
+class _Pending:
+    op_id: str
+    params: dict
+    fingerprint: str | None
+    created: float
 
 
 class OperationRefused(Exception):
@@ -34,10 +54,59 @@ class OperationService:
         self.context = context
         self.audit = audit or AuditLog()
         self.max_risk = max_risk
+        self._pending: dict[str, _Pending] = {}
+        self._lock = threading.Lock()
         # One worker per run; a hung runner cannot block the next one.
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="lcc-op")
 
-    def run(self, op_id: str, params: Mapping[str, Any] | None = None) -> tuple[Result, Receipt]:
+    def _call(self, fn, values, timeout: float):
+        return self._pool.submit(fn, values, self.context).result(timeout=timeout)
+
+    def preview(self, op_id: str, params: Mapping[str, Any] | None = None) -> tuple[Result, str]:
+        """What an operation would do, and a confirmation token to pass to run(). Read-only.
+
+        The token is "" when the preview could not be made; such an operation cannot run."""
+        try:
+            op = self.registry.get(op_id)
+        except RegistryError as exc:
+            raise OperationRefused(str(exc)) from None
+        if op.risk > self.max_risk:
+            raise OperationRefused(f"“{op.title}” is not allowed in this session.")
+        if op.preview is None:
+            raise OperationRefused(f"“{op.title}” has no preview.")
+        try:
+            values = op.params.validate(params)
+        except ParamError as exc:
+            raise OperationRefused(str(exc)) from None
+        try:
+            result = self._call(op.preview, values, op.timeout_s + 2 if op.timeout_s < 60 else 62)
+            fingerprint = self._call(op.fingerprint, values, 62) if op.fingerprint else None
+        except concurrent.futures.TimeoutError:
+            return Result(Status.FAILED, "The preview could not be made in time."), ""
+        except Exception as exc:  # noqa: BLE001
+            return Result(Status.FAILED, "The preview could not be made.",
+                          technical=f"{type(exc).__name__}: {exc}"), ""
+        if not isinstance(result, Result) or result.status in (Status.FAILED, Status.UNSUPPORTED):
+            return (result if isinstance(result, Result) else Result(Status.FAILED, "No preview.")), ""
+        token = secrets.token_urlsafe(16)
+        with self._lock:
+            now = time.time()
+            self._pending = {k: p for k, p in self._pending.items() if now - p.created < CONFIRMATION_TTL_S}
+            self._pending[token] = _Pending(op.id, values, fingerprint, now)
+        return result, token
+
+    def _receipt_section(self, op, started: float, result: Result) -> KeyValue:
+        fmt = "%Y-%m-%d %H:%M:%S"
+        return KeyValue("Receipt", (
+            ("Operation", op.title),
+            ("Started", time.strftime(fmt, time.localtime(started))),
+            ("Finished", time.strftime(fmt)),
+            ("Outcome", result.status.label),
+            ("Undo", op.undo_hint or op.reversible.value),
+        ))
+
+    def run(self, op_id: str, params: Mapping[str, Any] | None = None,
+            confirmation: str | None = None) -> tuple[Result, Receipt]:
         started = time.time()
         try:
             op = self.registry.get(op_id)
@@ -57,6 +126,23 @@ class OperationService:
         except ParamError as exc:
             refuse(str(exc))
 
+        if op.risk >= CONFIRM_AT:
+            with self._lock:
+                pending = self._pending.pop(confirmation, None) if confirmation else None
+            if pending is None:
+                refuse(f"“{op.title}” needs to be previewed and confirmed first.")
+            if pending.op_id != op.id or pending.params != values:
+                refuse("The confirmation was for something else. Preview it again.")
+            if time.time() - pending.created >= CONFIRMATION_TTL_S:
+                refuse("The preview is more than 10 minutes old. Preview it again.")
+            if op.fingerprint is not None:
+                try:
+                    now = self._call(op.fingerprint, values, 62)
+                except Exception:  # noqa: BLE001
+                    now = None
+                if now is None or now != pending.fingerprint:
+                    refuse("Something changed since the preview, so nothing was done. Preview it again.")
+
         future = self._pool.submit(op.run, values, self.context)
         try:
             result = future.result(timeout=op.timeout_s + 2)
@@ -68,7 +154,11 @@ class OperationService:
             result = Result(Status.FAILED, "The operation failed.",
                             technical=f"{type(exc).__name__}: {exc}")
 
-        receipt = Receipt(op.id, values, op.risk, started, time.time(), result.status, result.summary)
+        if op.risk >= RiskLevel.LOW:
+            result = Result(result.status, result.summary, result.sections + (self._receipt_section(op, started, result),),
+                            result.technical, result.raw_output)
+        receipt = Receipt(op.id, values, op.risk, started, time.time(), result.status, result.summary,
+                          extra={"confirmed": True} if op.risk >= CONFIRM_AT else {})
         self.audit.record(receipt)
         return result, receipt
 
