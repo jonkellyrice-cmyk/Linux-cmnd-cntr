@@ -53,7 +53,7 @@ class Ctx:
 def service(executor):
     reg = Registry()
     m.register(reg)
-    return OperationService(reg, Ctx(executor), NullAuditLog())
+    return OperationService(reg, Ctx(executor), NullAuditLog(), max_risk=RiskLevel.MODERATE)
 
 
 class Arguments(unittest.TestCase):

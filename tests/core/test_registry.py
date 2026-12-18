@@ -43,34 +43,43 @@ class BuiltInCatalogue(unittest.TestCase):
         self.reg = build_registry()
 
     def test_catalogue_is_complete(self):
-        # 23 from Phase 1, 2 list-based operations from Phase 2, 6 maintenance operations from Phase 3.
-        self.assertEqual(len(self.reg.all()), 31)
+        # 23 from Phase 1, 2 list-based (Phase 2), 6 maintenance (Phase 3), 5 service operations (Phase 4).
+        self.assertEqual(len(self.reg.all()), 36)
         for op_id in ("system.service_logs", "software.app_details",
-                      "maintenance.install_app", "maintenance.remove_app"):
+                      "maintenance.install_app", "maintenance.remove_app", "advanced.service_stop"):
             self.assertIsNotNone(self.reg.get(op_id).choices)
 
-    # Changed in Phase 3: this test was "every built-in operation is read-only". Phase 3 adds
-    # low and moderate maintenance operations, so it now says: everything outside Maintenance
-    # is still read-only, and nothing anywhere is above moderate.
-    def test_only_maintenance_changes_anything(self):
+    # Changed in Phase 3: this test was "every built-in operation is read-only".
+    # Changed in Phase 4: Advanced holds the only high-risk operations. Everything outside
+    # Maintenance and Advanced is still read-only, Maintenance is low or moderate, Advanced
+    # is high, and nothing anywhere is destructive.
+    def test_only_maintenance_and_advanced_change_anything(self):
+        allowed = {Category.MAINTENANCE: (RiskLevel.LOW, RiskLevel.MODERATE), Category.ADVANCED: (RiskLevel.HIGH,)}
         for op in self.reg.all():
             with self.subTest(op=op.id):
-                self.assertLessEqual(op.risk, RiskLevel.MODERATE)
-                if op.category is not Category.MAINTENANCE:
+                self.assertLess(op.risk, RiskLevel.DESTRUCTIVE)
+                if op.category not in allowed:
                     self.assertIs(op.risk, RiskLevel.READ_ONLY)
                     self.assertIs(op.reversible, Reversibility.NOT_APPLICABLE)
                 else:
-                    self.assertGreaterEqual(op.risk, RiskLevel.LOW)
+                    self.assertIn(op.risk, allowed[op.category])
                     self.assertIsNot(op.reversible, Reversibility.NOT_APPLICABLE)
                     self.assertTrue(op.undo_hint)
 
-    def test_moderate_operations_have_preview_and_fingerprint(self):
-        moderate = [op for op in self.reg.all() if op.risk is RiskLevel.MODERATE]
-        self.assertEqual(len(moderate), 5)
-        for op in moderate:
+    def test_moderate_and_high_operations_have_preview_and_fingerprint(self):
+        confirmed = [op for op in self.reg.all() if op.risk >= RiskLevel.MODERATE]
+        self.assertEqual(len(confirmed), 10)
+        for op in confirmed:
             with self.subTest(op=op.id):
                 self.assertIsNotNone(op.preview)
                 self.assertIsNotNone(op.fingerprint)
+
+    def test_high_needs_fingerprint_and_undo_hint(self):
+        base = dict(risk=RiskLevel.HIGH, reversible=Reversibility.UNDO, preview=lambda p, c: None)
+        with self.assertRaises(RegistryError):
+            Registry().register(_op(**base, undo_hint="u"))
+        with self.assertRaises(RegistryError):
+            Registry().register(_op(**base, fingerprint=lambda p, c: ""))
 
     def test_every_operation_explains_itself(self):
         for op in self.reg.all():

@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from lcc.backends.dbus import DBusClient
 from lcc.backends.exec import Executor
 from lcc.backends.procfs import FileSource
+from lcc.backends.systemd_control import SystemdControl
 
 
 def parse_os_release(text: str | None) -> dict[str, str]:
@@ -67,6 +68,8 @@ class Context:
     executor: Executor = field(default_factory=Executor)
     system_bus: DBusClient = field(default_factory=lambda: DBusClient("SYSTEM"))
     platform: Platform = field(default_factory=Platform)
+    # Phase 4: the only way to ask systemd for a change; used only by lcc.operations.advanced.
+    systemd_control: SystemdControl = field(default_factory=SystemdControl)
 
     @classmethod
     def default(cls) -> "Context":

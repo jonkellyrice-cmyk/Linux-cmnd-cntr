@@ -25,10 +25,12 @@ from lcc.core.params import ParamError
 from lcc.core.registry import Registry, RegistryError
 
 # The highest risk this build can run. Phase 3 raised it from READ_ONLY to MODERATE
-# (low and moderate maintenance: app installs and updates, system update and rollback).
-# Raising it again is a reviewed change in a later phase, never a setting. A session
-# may run with a lower ceiling (the app defaults to READ_ONLY unless maintenance is on).
-MAX_ENABLED_RISK = RiskLevel.MODERATE
+# (low and moderate maintenance: app installs and updates, system update and rollback);
+# Phase 4 raised it to HIGH (Advanced Mode: managing system services). DESTRUCTIVE stays
+# refused. Raising it again is a reviewed change in a later phase, never a setting.
+# Each session has its own ceiling at or below this one, fixed when the service is built;
+# it defaults to READ_ONLY, and the app raises it only from its start-up switches.
+MAX_ENABLED_RISK = RiskLevel.HIGH
 CONFIRM_AT = RiskLevel.MODERATE
 CONFIRMATION_TTL_S = 600
 
@@ -47,17 +49,23 @@ class OperationRefused(Exception):
 
 class OperationService:
     def __init__(self, registry: Registry, context: Any, audit: AuditLog | None = None,
-                 max_risk: RiskLevel = MAX_ENABLED_RISK) -> None:
-        if max_risk > MAX_ENABLED_RISK:
+                 max_risk: RiskLevel = RiskLevel.READ_ONLY) -> None:
+        if not isinstance(max_risk, RiskLevel) or max_risk > MAX_ENABLED_RISK:
             raise ValueError("risk ceiling above what this build allows")
         self.registry = registry
         self.context = context
         self.audit = audit or AuditLog()
-        self.max_risk = max_risk
+        self._max_risk = max_risk
         self._pending: dict[str, _Pending] = {}
         self._lock = threading.Lock()
         # One worker per run; a hung runner cannot block the next one.
         self._pool = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix="lcc-op")
+
+    @property
+    def max_risk(self) -> RiskLevel:
+        """The session's ceiling, set at start-up (Phase 4). A read-only property, so the app's own
+        code cannot change it by mistake. It is not a barrier against code running inside the app."""
+        return self._max_risk
 
     def _call(self, fn, values, timeout: float):
         return self._pool.submit(fn, values, self.context).result(timeout=timeout)
@@ -149,7 +157,11 @@ class OperationService:
             if not isinstance(result, Result):
                 result = Result(Status.FAILED, "The operation returned no result.")
         except concurrent.futures.TimeoutError:
-            result = Result(Status.FAILED, f"Timed out after {op.timeout_s} seconds.")
+            if op.risk >= RiskLevel.LOW:  # the change may still be under way: say so, not "failed"
+                result = Result(Status.UNKNOWN, f"No result after {op.timeout_s} seconds. It may still finish; "
+                                                "check before trying again.")
+            else:
+                result = Result(Status.FAILED, f"Timed out after {op.timeout_s} seconds.")
         except Exception as exc:  # noqa: BLE001 - every failure becomes a result
             result = Result(Status.FAILED, "The operation failed.",
                             technical=f"{type(exc).__name__}: {exc}")

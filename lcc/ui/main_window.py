@@ -26,6 +26,7 @@ _CATEGORY_ICONS = {
     Category.PROCESSES: "utilities-system-monitor", Category.NETWORK: "network-wired",
     Category.SOFTWARE: "system-software-install", Category.SYSTEM: "preferences-system",
     Category.MAINTENANCE: "system-software-update",
+    Category.ADVANCED: "preferences-system-services",
 }
 
 
@@ -94,6 +95,14 @@ class _PreviewJob(QRunnable):
 
 MAINTENANCE_OFF_NOTE = ("Maintenance is off. To use this, start the app with maintenance turned on "
                         "(linux-command-center --enable-maintenance).")
+ADVANCED_OFF_NOTE = ("Advanced Mode is off. To use this, start the app in Advanced Mode "
+                     "(linux-command-center --advanced).")
+ADVANCED_BANNER = ("Advanced Mode is on. Operations marked “High risk” can stop or change parts of the system. "
+                   "Each one is previewed and needs your confirmation and the system's permission.")
+
+
+def off_note(risk: RiskLevel) -> str:
+    return ADVANCED_OFF_NOTE if risk >= RiskLevel.HIGH else MAINTENANCE_OFF_NOTE
 
 
 class MainWindow(QMainWindow):
@@ -143,6 +152,14 @@ class MainWindow(QMainWindow):
 
         middle = QWidget()
         mlay = QVBoxLayout(middle)
+        # Phase 4: always visible while the session may run high-risk operations.
+        self.advanced_banner = QLabel(ADVANCED_BANNER)
+        self.advanced_banner.setWordWrap(True)
+        self.advanced_banner.setAccessibleName("Advanced Mode is on")
+        self.advanced_banner.setStyleSheet(
+            "QLabel { border-left: 6px solid rgb(218,54,51); background: rgba(218,54,51,30); padding: 6px; }")
+        self.advanced_banner.setVisible(service.max_risk >= RiskLevel.HIGH)
+        mlay.addWidget(self.advanced_banner)
         mlay.addWidget(self.search)
         mlay.addWidget(self.heading)
         mlay.addWidget(card_scroll, 1)
@@ -203,7 +220,7 @@ class MainWindow(QMainWindow):
                 card.favourite_toggled.connect(self.toggle_favourite)
                 self.cards[op.id] = card
             card.set_running(op.id in self.running)
-            card.set_allowed(op.risk <= self.service.max_risk, MAINTENANCE_OFF_NOTE)
+            card.set_allowed(op.risk <= self.service.max_risk, off_note(op.risk))
             card.set_favourite(op.id in self.prefs.favourites)
             self.card_layout.addWidget(card)
             card.show()

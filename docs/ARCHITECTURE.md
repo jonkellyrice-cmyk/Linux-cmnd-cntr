@@ -15,7 +15,8 @@ lcc/core/        model (results, risk), params (typed validation), registry (the
                  service (the only way to run anything), audit (append-only log),
                  prefs (favourites and recents), export (Markdown, JSON, CSV)
 lcc/operations/  one module per category; pure parse/build functions + thin runners
-lcc/backends/    exec (allowlisted programs), dbus (read-only client), procfs (/proc, /sys)
+lcc/backends/    exec (allowlisted programs), dbus (read-only client), procfs (/proc, /sys),
+                 systemd_control (Phase 4: five fixed systemd requests, authorised by Polkit)
 lcc/platform/    os-release and hardware detection; the Context passed to runners
 ```
 
@@ -23,12 +24,14 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
 
 1. **Trusted catalogue.** Operations are Python objects in `lcc/operations`. Nothing loaded from a
    file can add an operation, raise its privileges or lower its risk class.
-2. **Risk ceiling.** `lcc/core/service.py: MAX_ENABLED_RISK = MODERATE` (raised from `READ_ONLY` in
-   Phase 3). The service refuses anything above it, before any code of the operation runs; High and
-   Destructive stay refused. Raising it again is a reviewed change in a later phase, never a
-   setting. Each session also has its own ceiling, at or below the build's: the app starts
-   **read-only** and only uses `MODERATE` when started with `--enable-maintenance`
-   (`lcc/ui/app.py: session_ceiling`). (`tests/core/test_service.py`, `tests/ui/test_confirm_ui.py`)
+2. **Risk ceiling.** `lcc/core/service.py: MAX_ENABLED_RISK = HIGH` (raised from `READ_ONLY` to
+   `MODERATE` in Phase 3, and to `HIGH` in Phase 4). The service refuses anything above it, before any
+   code of the operation runs; Destructive stays refused. Raising it again is a reviewed change in a
+   later phase, never a setting. Each session has its own ceiling, at or below the build's, fixed
+   when the service is built and read-only afterwards (this stops the app's own code changing it by
+   mistake; it is not a barrier against code running inside the app). It defaults to **read-only**; the app uses
+   `MODERATE` only with `--enable-maintenance` and `HIGH` only with `--advanced`
+   (`lcc/ui/app.py: session_ceiling`). (`tests/core/test_service.py`, `tests/security/`)
 3. **Typed parameters.** Unknown keys, wrong types, out-of-range numbers, option-like values
    (`-x`), path characters and shell metacharacters are rejected. (`tests/core/test_params.py`)
 4. **No shell.** `lcc/backends/exec.py` runs only programs on its allowlist, from fixed absolute
@@ -65,6 +68,25 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
     be undone (the registry refuses `NOT_APPLICABLE`), and its result ends with a Receipt section:
     operation, start, finish, outcome and how to undo. The audit log records confirmed runs as
     such. (`tests/core/test_service.py`)
+12. **High risk (Phase 4).** A high-risk operation must also have a fingerprint and an undo hint
+    (registry). It runs only in Advanced Mode, with the same single-use token, and the confirmation
+    dialog adds an “I understand” box. In this build only the five service operations are high risk.
+13. **Read-only D-Bus means read-only (Phase 4).** `lcc/backends/dbus.py` sends only the methods in
+    `READ_METHODS`, never with the interactive-authorization flag. Without this, a read operation
+    could ask systemd for a change while a recent Polkit permission was still remembered.
+14. **One narrow way to change systemd (Phase 4).** `lcc/backends/systemd_control.py` can send
+    exactly five requests (StartUnit, StopUnit, RestartUnit, EnableUnitFiles, DisableUnitFiles), with
+    every argument fixed except one checked `.service` name. Only `lcc/operations/advanced.py` uses it.
+    That module refuses protected units under every name (aliases included), at preview and again
+    inside the runner. It also refuses a change that systemd would carry over to a protected unit:
+    stopping or restarting a unit that a protected unit is bound to, requires or is part of;
+    starting a unit that conflicts with one; and enabling or disabling a unit whose `[Install]`
+    section names a protected unit in `Also=` or `Alias=` (or whose install settings cannot be read).
+    Protected: D-Bus, Polkit, `systemd-*`, display managers, login sessions and gettys, and anything
+    that updates the system or may reboot to apply an update (`rpm-ostree*`, `bootc*`, `uupd*`,
+    `greenboot*`, `ublue-update*`). If systemd gives no answer in time, the result says the outcome
+    is unknown and shows the service's state, never "failed". `systemctl` stays off the program allowlist: it can also reboot, isolate, mask
+    and more. (`tests/security/test_privilege_and_bypass.py`)
 
 ## Privileged work
 
@@ -83,8 +105,16 @@ let Polkit ask, so a system-wide change could only fail. Programs still run with
 (stdin is `/dev/null`); the permission prompt comes from the desktop's Polkit agent, not a
 terminal. **That this works on Bazzite is not yet verified.**
 
-Phase 4 (UDisks2, systemd, NetworkManager) follows the same rule. A custom helper is only
-considered if an operation has no such service, and it gets its own review.
+Phase 4 service management calls systemd's own D-Bus API directly (it is public and stable), through
+`lcc/backends/systemd_control.py`. Each call carries the `ALLOW_INTERACTIVE_AUTHORIZATION` flag, so
+systemd asks Polkit (action `org.freedesktop.systemd1.manage-units` or `manage-unit-files`), which may
+show the desktop prompt. A refusal is reported as “Permission was not given”. Polkit's default for
+these actions remembers a permission for a few minutes (`auth_admin_keep`); this app does not change
+Polkit's configuration. The app does not call `Reload` after enabling or disabling: that is a
+separate, system-wide permission, and the change still takes effect at the next startup.
+
+**No custom helper.** Every Phase 4 operation has an existing Polkit-checked service, so none is
+justified. If a later operation has no such service, a helper gets its own design and review.
 
 ## Gamepad
 
@@ -105,7 +135,8 @@ button, so a gamepad can do nothing the mouse cannot, and every run still goes t
 | X (▢) | Search |
 | LB / RB | Previous / next category |
 
-In the Phase 3 confirmation dialog, the pad is used for that dialog only: the D-pad moves between
+In the Phase 3 confirmation dialog (and Phase 4's, which adds an “I understand” box between them),
+the pad is used for that dialog only: the D-pad moves between
 **Cancel** and **Confirm**, A presses the focused button, and B cancels. Cancel has the focus when the
 dialog opens, and a button held when it opens must be released before it counts.
 

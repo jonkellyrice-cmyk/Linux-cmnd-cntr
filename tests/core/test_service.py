@@ -27,35 +27,76 @@ class Service(unittest.TestCase):
         for level in (RiskLevel.LOW, RiskLevel.MODERATE, RiskLevel.HIGH, RiskLevel.DESTRUCTIVE):
             self.reg.register(Operation(f"t.level{int(level)}", "W", Category.SYSTEM, "s", level,
                                         (Effect.READS_SYSTEM_STATE,), spy, reversible=Reversibility.NONE,
-                                        preview=lambda p, c: Result(Status.OK, "p")))
+                                        preview=lambda p, c: Result(Status.OK, "p"),
+                                        fingerprint=lambda p, c: "same", undo_hint="u"))
         self.reg.register(Operation("t.boom", "Boom", Category.SYSTEM, "s", RiskLevel.READ_ONLY,
                                     (Effect.READS_SYSTEM_STATE,), lambda p, c: 1 / 0))
         self.reg.register(Operation("t.slow", "Slow", Category.SYSTEM, "s", RiskLevel.READ_ONLY,
                                     (Effect.READS_SYSTEM_STATE,), lambda p, c: time.sleep(5), timeout_s=1))
         self.audit = NullAuditLog()
-        self.svc = OperationService(self.reg, context=None, audit=self.audit)
+        # A maintenance session (Phase 3). Phase 4 made READ_ONLY the default, so it is named here.
+        self.svc = OperationService(self.reg, context=None, audit=self.audit, max_risk=RiskLevel.MODERATE)
 
     def tearDown(self):
         self.svc.shutdown()
 
     # Changed in Phase 3: the build ceiling went from READ_ONLY to MODERATE (owner-approved roadmap).
-    # High and destructive are still refused, and a session can still be held to read-only.
+    # Changed in Phase 4: it went from MODERATE to HIGH (Advanced Mode). Destructive is still refused
+    # by every session, high is refused by every session below Advanced, and the default session is
+    # read-only.
 
-    def test_build_ceiling_is_moderate(self):
-        self.assertIs(MAX_ENABLED_RISK, RiskLevel.MODERATE)
+    def test_build_ceiling_is_high(self):
+        self.assertIs(MAX_ENABLED_RISK, RiskLevel.HIGH)
 
     def test_ceiling_cannot_be_raised(self):
-        for level in (RiskLevel.HIGH, RiskLevel.DESTRUCTIVE):
+        for level in (RiskLevel.DESTRUCTIVE, 4, 3, "HIGH"):
             with self.subTest(level=level), self.assertRaises(ValueError):
                 OperationService(self.reg, None, self.audit, max_risk=level)
 
+    def test_default_session_is_read_only(self):
+        svc = OperationService(self.reg, None, self.audit)
+        try:
+            self.assertIs(svc.max_risk, RiskLevel.READ_ONLY)
+        finally:
+            svc.shutdown()
+
+    def test_session_ceiling_cannot_be_changed_later(self):
+        with self.assertRaises(AttributeError):
+            self.svc.max_risk = RiskLevel.HIGH
+        self.assertIs(self.svc.max_risk, RiskLevel.MODERATE)
+
     def test_high_and_destructive_are_refused_and_never_run(self):
+        # In a maintenance (moderate) session.
         for level in (3, 4):
             with self.subTest(level=level), self.assertRaises(OperationRefused):
                 self.svc.run(f"t.level{level}")
+        with self.assertRaises(OperationRefused):
+            self.svc.preview("t.level3")
         self.assertEqual(self.calls, [])
         self.assertTrue(all(r.refused for r in self.audit.receipts))
         self.assertEqual(len(self.audit.receipts), 2)
+
+    def test_advanced_session_runs_high_only_when_confirmed_and_never_destructive(self):
+        svc = OperationService(self.reg, None, self.audit, max_risk=RiskLevel.HIGH)
+        try:
+            for token in (None, "", "made-up"):
+                with self.subTest(token=token), self.assertRaises(OperationRefused):
+                    svc.run("t.level3", confirmation=token)
+            _r, moderate_token = svc.preview("t.level2")
+            with self.assertRaises(OperationRefused):  # a token for another operation
+                svc.run("t.level3", confirmation=moderate_token)
+            with self.assertRaises(OperationRefused):
+                svc.preview("t.level4")
+            with self.assertRaises(OperationRefused):
+                svc.run("t.level4")
+            self.assertEqual(self.calls, [])
+            _r, token = svc.preview("t.level3")
+            result, receipt = svc.run("t.level3", confirmation=token)
+            self.assertIs(result.status, Status.OK)
+            self.assertTrue(receipt.extra["confirmed"])
+            self.assertEqual(len(self.calls), 1)
+        finally:
+            svc.shutdown()
 
     def test_read_only_session_refuses_every_level_above_read_only(self):
         svc = OperationService(self.reg, None, self.audit, max_risk=RiskLevel.READ_ONLY)
@@ -108,6 +149,15 @@ class Service(unittest.TestCase):
         result, _ = self.svc.run("t.slow")
         self.assertIs(result.status, Status.FAILED)
         self.assertLess(time.time() - start, 4.5)
+
+    def test_timed_out_change_is_unknown_not_failed(self):
+        # Phase 4 review, finding 1: a change that ran out of time may still finish.
+        self.reg.register(Operation("t.slowchange", "Slow change", Category.SYSTEM, "s", RiskLevel.LOW,
+                                    (Effect.READS_SYSTEM_STATE,), lambda p, c: time.sleep(5), timeout_s=1,
+                                    reversible=Reversibility.NONE))
+        result, _ = self.svc.run("t.slowchange")
+        self.assertIs(result.status, Status.UNKNOWN)
+        self.assertIn("may still finish", result.summary)
 
 
 if __name__ == "__main__":
