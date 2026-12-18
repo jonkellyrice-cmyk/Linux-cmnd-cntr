@@ -1,6 +1,7 @@
 """Phase 7: the Self-Test button is easy to find, starts on its own, and ends with a report to copy."""
 import os
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -33,7 +34,12 @@ class SelfTestButton(unittest.TestCase):
         self.env = mock.patch.dict("os.environ", {"XDG_STATE_HOME": self.state.name})
         self.env.start()
         self.ran = []
+        self.gate = threading.Event()
+        self.gate.set()
         reg = Registry()
+        reg.register(Operation("demo.slow", "Demo Slow", Category.SYSTEM, "s", RiskLevel.READ_ONLY,
+                               (Effect.READS_SYSTEM_STATE,),
+                               lambda p, c: self.gate.wait(5) and Result(Status.OK, "slow but fine")))
         reg.register(Operation("demo.read", "Demo Read", Category.SYSTEM, "s", RiskLevel.READ_ONLY,
                                (Effect.READS_SYSTEM_STATE,), lambda p, c: Result(Status.OK, "fine")))
         reg.register(Operation("demo.write", "Demo Write", Category.SYSTEM, "s", RiskLevel.MODERATE,
@@ -89,6 +95,25 @@ class SelfTestButton(unittest.TestCase):
         self.win.open_self_test()
         self.assertIs(self.win.self_test_dialog, first)
         self._wait_done(first)
+
+
+    def test_closing_while_running_stops_and_reopening_shows_that_run(self):
+        self.gate.clear()
+        self.win.open_self_test()
+        first = self.win.self_test_dialog
+        first.reject()  # the person closes it while a check is still going
+        self.assertFalse(first.is_finished)
+        self.win.open_self_test()
+        self.assertIs(self.win.self_test_dialog, first)  # no second run at the same time
+        self.assertTrue(first.isVisible())
+        self.gate.set()
+        self._wait_done(first)
+        self.assertIn("Not saved", first.saved.text())
+        self.assertIn("stopped", first.report.toPlainText().lower())
+        first.close()
+        self.win.open_self_test()  # once it has ended and been closed, a new press starts a new run
+        self.assertIsNot(self.win.self_test_dialog, first)
+        self._wait_done(self.win.self_test_dialog)
 
 
 if __name__ == "__main__":

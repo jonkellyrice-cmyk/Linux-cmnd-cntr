@@ -21,8 +21,15 @@ class Redaction(unittest.TestCase):
         text = "127.0.0.1 ::1 at 16:28:07 version 6.12.1 took 1.5 s"
         self.assertEqual(redact(text, {}), text)
 
-    def test_short_values_are_not_redacted(self):
-        self.assertEqual(redact("pc is up", {"pc": "[computer name]"}), "pc is up")
+    def test_values_are_whole_words_and_one_letter_is_kept(self):
+        self.assertEqual(redact("pc is up", {"pc": "[computer name]"}), "[computer name] is up")
+        self.assertEqual(redact("Sleep lee", {"lee": "[user]"}), "Sleep [user]")
+        self.assertEqual(redact("a b", {"a": "[user]"}), "a b")
+
+    def test_disk_and_machine_identifiers(self):
+        text = redact('serial: S3X9 "serial":"Q1" 0123456789abcdef0123456789abcdef '
+                      '3f2504e0-4f89-11d3-9a0c-0305e82c3301 /run/media/al/Backup 12:30:45', {})
+        self.assertEqual(text, 'serial: [serial] "serial":"[serial]" [id] [id] /run/media/[user]/[drive] 12:30:45')
 
 
 class Rendering(unittest.TestCase):

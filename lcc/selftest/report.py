@@ -47,12 +47,23 @@ _IPV6 = re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4}
                    r"|(?:[0-9A-Fa-f]{1,4}:){4,7}[0-9A-Fa-f]{1,4})(?![\w:])")
 
 
+_UUID = re.compile(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b")
+_HEX_ID = re.compile(r"\b[0-9a-fA-F]{32}\b")  # machine id, boot id
+_SERIAL = re.compile(r"(?i)(\bserial(?:[ _]?number)?\b[\"']?\s*[:=]\s*[\"']?)([^\s\"',}|]+)")
+_REMOVABLE = re.compile(r"/run/media/[^/\s\"']+/[^\s\"',|]+")
+
+
 def redact(text: str, secrets: dict[str, str]) -> str:
-    """Replace each personal value with its label, then hide hardware and network addresses.
-    Loopback (127.x, ::1) is kept: it is the same on every computer."""
+    """Replace each personal value with its label, then hide hardware, network and disk
+    identifiers. Values are matched as whole words, so a user called "lee" does not change
+    "Sleep". Loopback (127.x, ::1) is kept: it is the same on every computer."""
     for value, label in sorted(secrets.items(), key=lambda kv: -len(kv[0])):
-        if value and len(value) >= 3:
-            text = re.sub(re.escape(value), label, text, flags=re.IGNORECASE)
+        if value and len(value) >= 2:
+            text = re.sub(rf"(?<![\w-]){re.escape(value)}(?![\w-])", label, text, flags=re.IGNORECASE)
+    text = _REMOVABLE.sub("/run/media/[user]/[drive]", text)
+    text = _SERIAL.sub(lambda m: m.group(1) + "[serial]", text)
+    text = _UUID.sub("[id]", text)
+    text = _HEX_ID.sub("[id]", text)
     text = _MAC.sub("[hardware address]", text)
     text = _IPV4.sub(lambda m: m.group(0) if m.group(0).startswith("127.") else "[IP address]", text)
     text = _IPV6.sub(lambda m: m.group(0) if m.group(0) == "::1" else "[IP address]", text)

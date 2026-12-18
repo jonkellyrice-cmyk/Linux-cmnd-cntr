@@ -24,6 +24,7 @@ from typing import Callable
 
 from lcc import __version__
 from lcc.core.model import RiskLevel, Status
+from lcc.core.params import first_values
 from lcc.core.service import DESTRUCTIVE_APPROVED, MAX_ENABLED_RISK, OperationRefused
 from lcc.selftest.report import FAILED, NOT_HERE, SKIPPED, UNKNOWN, WARN, WORKS, Check, Report
 
@@ -59,26 +60,49 @@ def preview_outcome(status: Status, summary: str, target: str) -> str:
     return WARN if "changed" in target else WORKS
 
 
+def refusal_gate(reason: str) -> str:
+    """Which of the service's rules refused a run (pure)."""
+    if "needs to be previewed and confirmed first" in reason:
+        return "confirmation"
+    if "does not allow" in reason:
+        return "session"
+    return "other"
+
+
+def safety_summary(total: int, by_gate: dict[str, list[str]]) -> str:
+    parts = []
+    if by_gate["confirmation"]:
+        parts.append(f"{len(by_gate['confirmation'])} because they had no preview and confirmation")
+    if by_gate["session"]:
+        parts.append(f"{len(by_gate['session'])} because this session does not allow them "
+                     "(the confirmation rule was not reached; open Maintenance or Advanced Mode to check it)")
+    if by_gate["other"]:
+        parts.append(f"{len(by_gate['other'])} for another reason ({', '.join(by_gate['other'])})")
+    return f"All {total} changing operations were refused when asked to run: " + "; ".join(parts) + "."
+
+
 def _detail(result) -> str:
-    """For problems: the result's own explanation lines, then the technical details."""
+    """For problems: the result's own explanation lines, the technical details, and a program's
+    error output. A program's ordinary output (disk serials, log lines, file names) is left out:
+    the operation itself shows it in the app."""
     lines = []
     for section in result.sections:
         for key, value in getattr(section, "pairs", ()) or ():
             lines.append(f"{key}: {value}")
-    return "\n".join(x for x in ("\n".join(lines), result.technical, result.raw_output) if x)
+    error_output = result.raw_output if result.status is Status.FAILED else ""
+    left_out = "(The program's output is left out of the report; run the operation in the app to see it.)"
+    note = left_out if result.raw_output and not error_output else ""
+    return "\n".join(x for x in ("\n".join(lines), result.technical, error_output, note) if x)
 
 
-def _first_choices(service, op, for_check: bool) -> tuple[dict | None, str]:
+def _first_choices(service, op) -> tuple[dict | None, str]:
     """Parameters for an operation: the first value offered for each list, or why there are none."""
     if not op.params.params:
         return {}, ""
-    options, message = service.options(op.id, for_check=for_check)
-    params = {}
-    for p in op.params.params:
-        values = options.get(p.name) or []
-        if not values:
-            return None, message or f"No “{p.label}” to choose from on this computer."
-        params[p.name] = values[0][0]
+    options, message = service.options(op.id)
+    params, missing = first_values(op.params, options)
+    if params is None:
+        return None, message or f"No “{missing}” to choose from on this computer."
     return params, ""
 
 
@@ -180,7 +204,7 @@ def read_only_steps(registry, service) -> list[Step]:
             continue
 
         def check(op=op):
-            params, why = _first_choices(service, op, for_check=False)
+            params, why = _first_choices(service, op)
             if params is None:
                 return NOT_HERE, why, ""
             result, _receipt = service.run(op.id, params)
@@ -198,10 +222,7 @@ def preview_steps(registry, service) -> list[Step]:
         def check(op=op):
             if op.preview is None:
                 return SKIPPED, "It changes something and has no preview, so the self-test does not run it.", ""
-            params, why = _first_choices(service, op, for_check=True)
-            if params is None:
-                return NOT_HERE, why, ""
-            result, target = service.check_preview(op.id, params)
+            result, target = service.check_preview(op.id)
             outcome = preview_outcome(result.status, result.summary, target)
             return outcome, f"Preview: {result.summary} Target check: {target}.", _detail(result)
         steps.append(Step(f"Previews of changes ({op.risk.label})", op.title, _guard(check)))
@@ -218,15 +239,23 @@ def safety_steps(registry, service) -> list[Step]:
         return WORKS, "No destructive operation exists or is approved; the app's limit is High.", ""
 
     def refused_without_confirmation():
+        # Moderate and high operations only: a low one is allowed to run without a confirmation,
+        # so asking would really run it. The first value offered is passed for each list, so a
+        # missing value is not what refuses it.
         changing = [o for o in registry.all() if o.risk >= RiskLevel.MODERATE]
+        by_gate = {"confirmation": [], "session": [], "other": []}
         for op in changing:
             try:
-                service.run(op.id, {})
+                params, _why = _first_choices(service, op)
             except OperationRefused:
+                params = None
+            try:
+                service.run(op.id, params or {})
+            except OperationRefused as exc:
+                by_gate[refusal_gate(str(exc))].append(op.title)
                 continue
             return FAILED, f"“{op.title}” was not refused without a preview and confirmation.", ""
-        return WORKS, (f"All {len(changing)} changing operations were refused when asked to run without a "
-                       "preview and confirmation."), ""
+        return WORKS, safety_summary(len(changing), by_gate), ""
 
     return [Step(section, "Nothing destructive is switched on", nothing_destructive),
             Step(section, "Changes need a confirmation", refused_without_confirmation)]
@@ -273,8 +302,10 @@ def facts(context, service) -> list[tuple[str, str]]:
     return out
 
 
-def personal_values() -> dict[str, str]:
-    """Values the report hides: home folder, user name, computer name."""
+def personal_values(platform=None) -> dict[str, str]:
+    """Values the report hides: home folder, user name, computer name and its domain. A computer
+    name that is just the system's name (Fedora's default host name is "fedora") is kept, or
+    "Fedora Linux" itself would be hidden."""
     out = {}
     home = os.path.expanduser("~")
     if home not in ("/", "~"):
@@ -283,7 +314,15 @@ def personal_values() -> dict[str, str]:
         out[getpass.getuser()] = "[user]"
     except Exception:  # noqa: BLE001
         pass
-    out[os.uname().nodename] = "[computer name]"
+    system_words = set()
+    if platform is not None:
+        for text in (platform.os_id, platform.os_name, getattr(platform, "family", None) and platform.family.value):
+            system_words.update(w.lower() for w in str(text or "").replace("-", " ").split())
+    node = os.uname().nodename
+    host, _dot, domain = node.partition(".")
+    for value, label in ((node, "[computer name]"), (host, "[computer name]"), (domain, "[network domain]")):
+        if value and value.lower() not in system_words and value.lower() not in ("localhost", "localdomain"):
+            out.setdefault(value, label)
     return out
 
 
@@ -313,9 +352,11 @@ def save(text: str, when: datetime | None = None, base: Path | None = None) -> P
     """Save a report under ~/.local/state/linux-command-center/self-tests/ and return its path."""
     from lcc.core.audit import default_audit_path
     folder = (base or default_audit_path().parent) / "self-tests"
-    folder.mkdir(parents=True, exist_ok=True)
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = folder / f"self-test-{(when or datetime.now()).strftime('%Y-%m-%d-%H%M%S')}.md"
-    path.write_text(text, encoding="utf-8")
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
     return path
 
 
@@ -324,4 +365,4 @@ def run_all(registry, service, context, gamepad_probe=None, progress=None, shoul
     from lcc.selftest.report import render
     report = new_report(context, service)
     run(build_plan(registry, service, context, gamepad_probe), report, progress, should_stop)
-    return report, render(report, personal_values())
+    return report, render(report, personal_values(getattr(context, "platform", None)))

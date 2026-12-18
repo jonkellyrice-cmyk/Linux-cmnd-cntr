@@ -201,10 +201,14 @@ class MainWindow(QMainWindow):
 
     def open_self_test(self) -> None:
         from lcc.ui.self_test import SelfTestDialog
-        if self.self_test_dialog is not None and self.self_test_dialog.isVisible():
-            self.self_test_dialog.raise_()
+        dialog = self.self_test_dialog
+        if dialog is not None and (dialog.isVisible() or not dialog.is_finished):
+            # One self-test at a time: a run that is still going (or still stopping) is shown again.
+            dialog.open()
+            dialog.raise_()
             return
-        self.self_test_dialog = SelfTestDialog(self.registry, self.service, self._gamepad_probe, self, self.pool)
+        gamepad = self._gamepad_probe()  # read here, on the window's own thread
+        self.self_test_dialog = SelfTestDialog(self.registry, self.service, lambda: gamepad, self, self.pool)
         self.self_test_dialog.open()
 
     def _gamepad_probe(self):
@@ -356,6 +360,8 @@ class MainWindow(QMainWindow):
             self.cards[op_id].set_choices(choices, message)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt name
+        if self.self_test_dialog is not None and not self.self_test_dialog.is_finished:
+            self.self_test_dialog.request_stop()
         self.gamepad.close()
         self.service.shutdown()
         super().closeEvent(event)

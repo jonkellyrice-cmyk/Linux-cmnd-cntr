@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPr
                                QVBoxLayout)
 
 from lcc.selftest import runner
-from lcc.selftest.report import PROBLEMS
+from lcc.selftest.report import PROBLEMS, redact
 
 INTRO = ("Checks that everything in this app works on this computer, and times each check. "
          "It changes nothing. It usually takes a minute or two; checking for updates can take longer.")
@@ -33,11 +33,17 @@ class _SelfTestJob(QRunnable):
                                           self.signals.progress.emit, lambda: self.stop)
             problems, stopped = report.count(*PROBLEMS), report.stopped_early
         except Exception as exc:  # noqa: BLE001 - never crash the UI
-            text, problems, stopped = f"The self-test could not run: {type(exc).__name__}: {exc}", 1, True
-        try:
-            saved = f"Saved to {runner.save(text)}"
-        except OSError as exc:
-            saved = f"Could not save the report: {exc}"
+            platform = getattr(self.service.context, "platform", None)
+            text = redact(f"The self-test could not run: {type(exc).__name__}: {exc}",
+                          runner.personal_values(platform))
+            problems, stopped = 1, True
+        if stopped:
+            saved = "Not saved, because the self-test was stopped before the end."
+        else:
+            try:
+                saved = f"Saved to {runner.save(text)}"
+            except OSError as exc:
+                saved = f"Could not save the report: {exc}"
         self.signals.finished.emit(text, saved, problems, stopped)
 
 
@@ -126,5 +132,5 @@ class SelfTestDialog(QDialog):
 
     def reject(self) -> None:
         if not self.is_finished:
-            self.job.stop = True  # the worker stops after its current check; nothing is left running
+            self.request_stop()  # the worker stops after its current check
         super().reject()

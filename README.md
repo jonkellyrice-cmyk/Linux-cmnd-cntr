@@ -64,9 +64,11 @@ press **Copy report** and paste it anywhere. The report is Markdown: a one-line 
 a table per section with the time each check took, then each problem with the reason and the
 program's own output, and the slowest checks.
 
-It changes nothing: changing operations are only previewed, and the report leaves out your user
-name, home folder, computer name and network addresses. Each report is also saved to
-`~/.local/state/linux-command-center/self-tests/`. From a terminal:
+It changes nothing: changing operations are only previewed (it does go online, to look for updates
+and read the Flathub catalogue). The report leaves out programs' ordinary output, and hides your
+user name, home folder, computer name, network addresses, disk serials and machine IDs. Each check
+is noted in the app's activity log. Each finished report is also saved,
+readable only by you, to `~/.local/state/linux-command-center/self-tests/`. From a terminal:
 `python3 -m lcc --self-test` prints the report (exit code 1 if anything failed).
 
 It cannot check what only a person can: the Polkit password prompts, and actually running a change.

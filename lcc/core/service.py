@@ -21,7 +21,7 @@ from typing import Any, Mapping
 
 from lcc.core.audit import AuditLog
 from lcc.core.model import KeyValue, Receipt, Result, RiskLevel, Status
-from lcc.core.params import ParamError
+from lcc.core.params import ParamError, first_values
 from lcc.core.registry import Registry, RegistryError
 
 # The highest risk this build can run. Phase 3 raised it from READ_ONLY to MODERATE
@@ -129,11 +129,15 @@ class OperationService:
             self._pending[token] = _Pending(op.id, values, fingerprint, now, phrase)
         return result, token
 
-    def check_preview(self, op_id: str, params: Mapping[str, Any] | None = None) -> tuple[Result, str]:
+    def check_preview(self, op_id: str) -> tuple[Result, str]:
         """Phase 7 self-test: make a changing operation's read-only preview and fingerprint, to
-        see that they work on this computer, whatever this session allows. No confirmation
-        token is made, so nothing can be run from it. Low, moderate and high operations only;
-        never destructive. Returns the preview and a note about the fingerprint."""
+        see that they work on this computer, whatever this session allows. This reads what
+        Maintenance and Advanced Mode would read (their lists, previews and targets), and only
+        that: no confirmation token is made, so nothing can be run from it. Low, moderate and
+        high operations only; never destructive. The first value offered for each list is used;
+        callers cannot pass their own. Each check is written to the activity log. Returns the
+        preview and a note about the fingerprint."""
+        started = time.time()
         try:
             op = self.registry.get(op_id)
         except RegistryError as exc:
@@ -142,27 +146,42 @@ class OperationService:
             raise OperationRefused(f"“{op.title}” is not checked this way.")
         if op.preview is None:
             raise OperationRefused(f"“{op.title}” has no preview.")
+        result, target, values = self._check_preview(op)
+        self.audit.record(Receipt(op.id, values, op.risk, started, time.time(), result.status,
+                                  f"Self-test: preview only, nothing changed. {result.summary}",
+                                  extra={"self_test": True, "target": target}))
+        return result, target
+
+    def _check_preview(self, op) -> tuple[Result, str, dict]:
+        values: dict[str, Any] = {}
+        if op.params.params:
+            offered, message = self._read_choices(op)
+            first, missing = first_values(op.params, offered)
+            if first is None:
+                return (Result(Status.UNSUPPORTED, message or f"No “{missing}” to choose from on this computer."),
+                        "not read", values)
+            values = first
         try:
-            values = op.params.validate(params)
+            values = op.params.validate(values)
         except ParamError as exc:
-            raise OperationRefused(str(exc)) from None
+            return Result(Status.FAILED, "The values offered could not be understood.", technical=str(exc)), "not read", values
         try:
             result = self._call(op.preview, values, op.timeout_s + 2 if op.timeout_s < 60 else 62)
         except concurrent.futures.TimeoutError:
-            return Result(Status.FAILED, "The preview could not be made in time."), "not read"
+            return Result(Status.FAILED, "The preview could not be made in time."), "not read", values
         except Exception as exc:  # noqa: BLE001
             return Result(Status.FAILED, "The preview could not be made.",
-                          technical=f"{type(exc).__name__}: {exc}"), "not read"
+                          technical=f"{type(exc).__name__}: {exc}"), "not read", values
         if not isinstance(result, Result):
-            return Result(Status.FAILED, "No preview."), "not read"
+            return Result(Status.FAILED, "No preview."), "not read", values
         if op.fingerprint is None or result.status in (Status.FAILED, Status.UNSUPPORTED):
-            return result, "not needed" if op.fingerprint is None else "not read"
+            return result, ("not needed" if op.fingerprint is None else "not read"), values
         try:
             first = self._call(op.fingerprint, values, 62)
             second = self._call(op.fingerprint, values, 62)
         except Exception as exc:  # noqa: BLE001 - includes timeouts
-            return result, f"could not be read ({type(exc).__name__})"
-        return result, "read, and the same twice" if first == second else "read, but changed between two reads"
+            return result, f"could not be read ({type(exc).__name__})", values
+        return result, ("read, and the same twice" if first == second else "read, but changed between two reads"), values
 
     def phrase_for(self, token: str) -> str | None:
         """Phase 5: the text the person must type to confirm this preview (destructive only)."""
@@ -265,17 +284,19 @@ class OperationService:
         self.audit.record(receipt)
         return result, receipt
 
-    def options(self, op_id: str, for_check: bool = False) -> tuple[dict[str, list[tuple[str, str]]], str]:
+    def options(self, op_id: str) -> tuple[dict[str, list[tuple[str, str]]], str]:
         """The values the UI may offer for an operation's list parameters, and a message if
         they could not be read. Same lookup and risk check as run(); nothing is audited,
-        because reading a list changes nothing and runs no operation. Phase 7: with
-        for_check, lists for operations up to the build ceiling can be read, for check_preview."""
+        because reading a list changes nothing and runs no operation."""
         try:
             op = self.registry.get(op_id)
         except RegistryError as exc:
             raise OperationRefused(str(exc)) from None
-        if op.risk > (MAX_ENABLED_RISK if for_check else self.max_risk):
+        if op.risk > self.max_risk:
             raise OperationRefused(f"“{op.title}” is not allowed in this version of the app.")
+        return self._read_choices(op)
+
+    def _read_choices(self, op) -> tuple[dict[str, list[tuple[str, str]]], str]:
         if op.choices is None:
             return {}, ""
         future = self._pool.submit(op.choices, self.context)

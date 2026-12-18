@@ -9,7 +9,7 @@ from unittest import mock
 from lcc.backends.dbus import DBusUnavailable
 from lcc.core.audit import NullAuditLog
 from lcc.core.model import Effect, KeyValue, Result, RiskLevel, Status
-from lcc.core.params import Choice, ParamSchema
+from lcc.core.params import Choice, Identifier, ParamSchema
 from lcc.core.registry import Category, Operation, Registry, Reversibility
 from lcc.core.service import OperationRefused, OperationService
 from lcc.platform.detect import Platform
@@ -165,7 +165,7 @@ class Outcomes(Fixture):
     def test_no_choices_means_not_here(self):
         self.reg.register(Operation("t.empty", "Empty pick", Category.SYSTEM, "s", RiskLevel.READ_ONLY,
                                     (Effect.READS_SYSTEM_STATE,), lambda p, c: Result(Status.OK, "x"),
-                                    params=ParamSchema((Choice("x", "X", ("a",)),)), choices=lambda c: {"x": []}))
+                                    params=ParamSchema((Identifier("x", "X", r"[a-z]+"),)), choices=lambda c: {"x": []}))
         report, _ = self.run_all()
         self.assertEqual(self.by_name(report)["Empty pick"].outcome, NOT_HERE)
 
@@ -226,11 +226,66 @@ class ServiceCheckPreview(Fixture):
         with self.assertRaises(OperationRefused):
             self.service(RiskLevel.HIGH).check_preview("t.wipe")
 
-    def test_options_for_check_reach_up_to_high_only(self):
+    def test_lists_stay_within_the_session_and_checks_are_logged(self):
         svc = self.service()
         with self.assertRaises(OperationRefused):
-            svc.options("t.level3")
-        self.assertEqual(svc.options("t.level3", for_check=True), ({}, ""))
+            svc.options("t.level3")  # the ordinary list lookup keeps to the session's limit
+        self.assertNotIn("for_check", svc.options.__code__.co_varnames)
+        svc.check_preview("t.level2")
+        receipt = svc.audit.receipts[-1]
+        self.assertEqual(receipt.operation_id, "t.level2")
+        self.assertTrue(receipt.extra["self_test"])
+        self.assertIn("nothing changed", receipt.summary)
+        self.assertFalse(receipt.refused)
+
+    def test_fixed_lists_supply_their_own_first_value(self):
+        seen = []
+        self.reg.register(Operation(
+            "t.scoped", "Scoped change", Category.MAINTENANCE, "s", RiskLevel.MODERATE, (Effect.CHANGES_SERVICES,),
+            lambda p, c: Result(Status.OK, "x"), reversible=Reversibility.NONE,
+            preview=lambda p, c: seen.append(dict(p)) or Result(Status.OK, "would"),
+            params=ParamSchema((Choice("app", "App", ("one", "two")), Choice("scope", "Scope", ("all", "me")))),
+            choices=lambda c: {"app": [("two", "Two")]}))
+        result, _target = self.service().check_preview("t.scoped")
+        self.assertEqual(seen, [{"app": "two", "scope": "all"}])
+        self.assertEqual(result.summary, "would")
+
+
+class Gates(unittest.TestCase):
+    def test_which_rule_refused(self):
+        self.assertEqual(runner.refusal_gate("“X” needs to be previewed and confirmed first."), "confirmation")
+        self.assertEqual(runner.refusal_gate("“X” is a high operation, which this version of the app does not allow."),
+                         "session")
+        self.assertEqual(runner.refusal_gate("Unit: not allowed"), "other")
+
+    def test_summary_says_when_the_confirmation_rule_was_not_reached(self):
+        text = runner.safety_summary(3, {"confirmation": ["A"], "session": ["B", "C"], "other": []})
+        self.assertIn("1 because they had no preview and confirmation", text)
+        self.assertIn("2 because this session does not allow them", text)
+
+
+class Privacy(unittest.TestCase):
+    def test_computer_named_after_the_system_is_kept(self):
+        plat = Platform(os_id="fedora", os_name="Fedora Linux 41", family=Family.FEDORA)
+        with mock.patch("os.uname") as uname, mock.patch("getpass.getuser", return_value="al"), \
+                mock.patch("os.path.expanduser", return_value="/home/al"):
+            uname.return_value.nodename = "fedora"
+            values = runner.personal_values(plat)
+            self.assertNotIn("fedora", values)
+            uname.return_value.nodename = "deskpc.example.org"
+            values = runner.personal_values(plat)
+        self.assertEqual(values["deskpc"], "[computer name]")
+        self.assertEqual(values["example.org"], "[network domain]")
+        self.assertEqual(values["al"], "[user]")
+
+    def test_program_output_is_left_out_unless_it_is_an_error(self):
+        unclear = Result(Status.UNKNOWN, "The output could not be understood.", technical="lsblk -J",
+                         raw_output='{"serial": "S3X"}')
+        detail = runner._detail(unclear)
+        self.assertNotIn("S3X", detail)
+        self.assertIn("left out", detail)
+        failed = Result(Status.FAILED, "flatpak reported an error.", technical="flatpak x", raw_output="error: no remote")
+        self.assertIn("error: no remote", runner._detail(failed))
 
 
 class SavingAndCommandLine(unittest.TestCase):

@@ -27,7 +27,8 @@ What it runs, in order: the app (libraries, catalogue, activity log); the connec
 and systemd, Polkit, whether the destructive-operation policy is installed, each program the app
 uses that this system should have, gamepad support); every read-only operation; the preview and
 target check of every Low–High operation that has a preview; and the safety rules (nothing
-destructive is switched on; every changing operation is refused without a confirmation).
+destructive is switched on; every Moderate and High operation is refused without a confirmation,
+and the report says whether the confirmation rule or the session's limit refused it).
 
 What it does not do, and how to check it by hand in a VM with a snapshot:
 
@@ -35,6 +36,9 @@ What it does not do, and how to check it by hand in a VM with a snapshot:
   reused; the Phase 5 fresh-password check with the policy file installed in the VM only);
 - destructive safeguards against loop devices, never a real user disk;
 - rpm-ostree vs bootc on Bazzite; whether the protected-unit list is complete.
+
+This replaces the earlier plan for Phase 7 (a full VM run that also tried changes, Polkit prompts
+and loop-device safeguards); those items are now the manual list above.
 
 Run it on Bazzite first, then Fedora Atomic, Fedora, Ubuntu and Debian, and paste the reports back:
 their `pkcon` and tool output will replace the hand-written fixtures.
