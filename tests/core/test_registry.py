@@ -29,6 +29,21 @@ class RegistryRules(unittest.TestCase):
             with self.subTest(level=level), self.assertRaises(RegistryError):
                 Registry().register(_op(risk=level, reversible=Reversibility.NONE))
 
+    # Phase 5: a destructive operation needs a typed confirmation phrase; nothing else may have one.
+    def test_destructive_requires_a_typed_phrase(self):
+        full = dict(risk=RiskLevel.DESTRUCTIVE, reversible=Reversibility.NONE,
+                    preview=lambda p, c: Result(Status.OK, "p"), fingerprint=lambda p, c: "f", undo_hint="u")
+        for missing in ("fingerprint", "undo_hint", "confirm_phrase"):
+            kw = dict(full, confirm_phrase=lambda p, c: "x")
+            kw[missing] = None if missing != "undo_hint" else ""
+            with self.subTest(missing=missing), self.assertRaises(RegistryError):
+                Registry().register(_op(**kw))
+        Registry().register(_op(**full, confirm_phrase=lambda p, c: "x"))
+        with self.assertRaises(RegistryError):
+            Registry().register(_op(risk=RiskLevel.HIGH, reversible=Reversibility.NONE,
+                                    preview=lambda p, c: Result(Status.OK, "p"), fingerprint=lambda p, c: "f",
+                                    undo_hint="u", confirm_phrase=lambda p, c: "x"))
+
     def test_read_only_cannot_claim_reversibility(self):
         with self.assertRaises(RegistryError):
             Registry().register(_op(reversible=Reversibility.UNDO))

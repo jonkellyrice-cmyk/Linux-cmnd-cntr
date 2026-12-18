@@ -28,7 +28,9 @@ class Service(unittest.TestCase):
             self.reg.register(Operation(f"t.level{int(level)}", "W", Category.SYSTEM, "s", level,
                                         (Effect.READS_SYSTEM_STATE,), spy, reversible=Reversibility.NONE,
                                         preview=lambda p, c: Result(Status.OK, "p"),
-                                        fingerprint=lambda p, c: "same", undo_hint="u"))
+                                        fingerprint=lambda p, c: "same", undo_hint="u",
+                                        confirm_phrase=(lambda p, c: "erase it")
+                                        if level is RiskLevel.DESTRUCTIVE else None))
         self.reg.register(Operation("t.boom", "Boom", Category.SYSTEM, "s", RiskLevel.READ_ONLY,
                                     (Effect.READS_SYSTEM_STATE,), lambda p, c: 1 / 0))
         self.reg.register(Operation("t.slow", "Slow", Category.SYSTEM, "s", RiskLevel.READ_ONLY,

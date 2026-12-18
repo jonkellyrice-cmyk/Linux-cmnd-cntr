@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!-- Phase 5: a fresh administrator password before any destructive operation.
+     auth_admin (never auth_admin_keep): asked every time, never remembered.
+     Not installed by anything yet (distribution is open decision R1). Without it the
+     app refuses every destructive operation. -->
+<policyconfig>
+  <vendor>Linux Command Center</vendor>
+  <action id="io.github.jonkellyrice.LinuxCommandCenter.confirm-destructive">
+    <description>Confirm an operation that permanently erases or overwrites data</description>
+    <message>Authentication is required to confirm an operation that cannot be undone</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+</policyconfig>

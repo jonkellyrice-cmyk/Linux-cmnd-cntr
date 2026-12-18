@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 
 from lcc.backends.dbus import DBusClient
 from lcc.backends.exec import Executor
+from lcc.backends.polkit_gate import FreshAuthGate
 from lcc.backends.procfs import FileSource
 from lcc.backends.systemd_control import SystemdControl
 
@@ -70,6 +71,8 @@ class Context:
     platform: Platform = field(default_factory=Platform)
     # Phase 4: the only way to ask systemd for a change; used only by lcc.operations.advanced.
     systemd_control: SystemdControl = field(default_factory=SystemdControl)
+    # Phase 5: a fresh administrator password before any destructive operation (none is approved).
+    fresh_auth: FreshAuthGate = field(default_factory=FreshAuthGate)
 
     @classmethod
     def default(cls) -> "Context":
