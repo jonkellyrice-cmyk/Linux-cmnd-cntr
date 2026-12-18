@@ -21,6 +21,7 @@ What has been checked, how, and what still needs a person. "Automated" means a t
 | Switch category, reach a choice list, change it, run, favourite: gamepad only | Automated with a simulated pad (`test_gamepad_only_walkthrough`) |
 | Input pauses while a dialog or another window is in front | Automated (Phase 1b) |
 | Confirmation dialog: move between Cancel and Confirm, confirm, cancel with B (Phase 3) | Automated with a simulated pad (`test_gamepad_in_dialog`); Cancel has the focus when it opens |
+| High-risk confirmation: reach and tick “I understand”, then Confirm (Phase 4) | Automated with a simulated pad (`test_gamepad_must_tick_before_confirming`) |
 | Saving an export | **Not possible by gamepad:** the file dialog takes no gamepad input. Copy works from the keyboard or mouse. |
 | A real controller on Bazzite, in Desktop and Gaming Mode | **Not checked** (no device here) |
 
@@ -36,5 +37,6 @@ What has been checked, how, and what still needs a person. "Automated" means a t
 | Larger system font sizes do not clip cards or results | **Not checked** |
 | Confirmation dialog and the "maintenance is off" note read sensibly with a screen reader (Phase 3) | **Not checked** |
 | The system's own permission prompt appears above the app, also in Gaming Mode (Phase 3) | **Not checked** |
+| The Advanced Mode banner is announced by a screen reader and readable in both themes (Phase 4) | **Not checked** |
 
 The unchecked rows need the owner's machine. They are the Phase 2 exit criteria still open.

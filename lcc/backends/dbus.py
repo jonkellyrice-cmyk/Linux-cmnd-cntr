@@ -2,6 +2,10 @@
 
 Phase 1 only reads properties and calls listing methods. Each call names a
 fixed bus name, object path, interface and method from trusted code.
+
+Phase 4: the methods this client may call are listed in READ_METHODS and nothing else
+is sent. Its calls never carry the interactive-authorization flag. Changes to systemd
+go only through lcc.backends.systemd_control.
 """
 from __future__ import annotations
 
@@ -19,6 +23,25 @@ class DBusUnavailable(Exception):
     pass
 
 
+class DBusRefused(Exception):
+    """A method that is not on the read-only list. A bug in trusted code, never user input."""
+
+
+# (interface, method) pairs that only read. Anything else is refused before it is sent.
+READ_METHODS = frozenset({
+    ("org.freedesktop.DBus.Properties", "Get"),
+    ("org.freedesktop.DBus.Properties", "GetAll"),
+    ("org.freedesktop.DBus.ObjectManager", "GetManagedObjects"),
+    ("org.freedesktop.systemd1.Manager", "ListUnits"),
+    ("org.freedesktop.systemd1.Manager", "ListUnitsFiltered"),
+    ("org.freedesktop.systemd1.Manager", "ListUnitFiles"),
+    ("org.freedesktop.systemd1.Manager", "GetUnitFileState"),
+    # Loads a unit's description into systemd's memory so its properties can be read. Needs no
+    # permission and changes no unit, setting or running service.
+    ("org.freedesktop.systemd1.Manager", "LoadUnit"),
+})
+
+
 def _v(variant: Any) -> Any:
     """jeepney returns a D-Bus variant as a (signature, value) pair."""
     return variant[1]
@@ -31,6 +54,8 @@ class DBusClient:
 
     def call(self, name: str, path: str, interface: str, method: str,
              signature: str | None = None, body: tuple = ()) -> tuple:
+        if (interface, method) not in READ_METHODS:
+            raise DBusRefused(f"{interface}.{method} is not a read-only method")
         if not HAVE_JEEPNEY:
             raise DBusUnavailable("the jeepney D-Bus library is not installed")
         addr = DBusAddress(path, bus_name=name, interface=interface)

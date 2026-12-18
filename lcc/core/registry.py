@@ -23,6 +23,7 @@ class Category(Enum):
     SOFTWARE = "Software"
     SYSTEM = "System"
     MAINTENANCE = "Maintenance"  # Phase 3: changes things; off unless the app is started with maintenance on
+    ADVANCED = "Advanced"  # Phase 4: high risk; off unless the app is started in Advanced Mode
 
 
 class Reversibility(Enum):
@@ -89,6 +90,8 @@ class Registry:
             raise RegistryError(f"{op.id}: moderate-risk and higher operations need a preview")
         if op.risk == RiskLevel.READ_ONLY and op.reversible is not Reversibility.NOT_APPLICABLE:
             raise RegistryError(f"{op.id}: read-only operations change nothing")
+        if op.risk >= RiskLevel.HIGH and (op.fingerprint is None or not op.undo_hint):
+            raise RegistryError(f"{op.id}: high-risk operations need a fingerprint and an undo hint")
         if op.risk >= RiskLevel.LOW and op.reversible is Reversibility.NOT_APPLICABLE:
             raise RegistryError(f"{op.id}: an operation that changes something must say whether it can be undone")
         if op.timeout_s <= 0 or op.timeout_s > 3600:

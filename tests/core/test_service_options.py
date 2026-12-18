@@ -40,8 +40,8 @@ class Options(unittest.TestCase):
                                     (Effect.READS_SYSTEM_STATE,), _ok))
         self.reg.register(Operation("t.write", "W", Category.SYSTEM, "s", RiskLevel.HIGH,
                                     (Effect.READS_SYSTEM_STATE,), _ok, params=UNIT, reversible=Reversibility.UNDO,
-                                    choices=listing, preview=_ok))
-        self.svc = OperationService(self.reg, None, self.audit)
+                                    choices=listing, preview=_ok, fingerprint=lambda p, c: "f", undo_hint="u"))
+        self.svc = OperationService(self.reg, None, self.audit, max_risk=RiskLevel.MODERATE)
 
     def tearDown(self):
         self.release.set()

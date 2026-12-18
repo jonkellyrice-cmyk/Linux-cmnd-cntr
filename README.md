@@ -7,11 +7,11 @@ summaries. The commands used are available under **Technical details**, but you 
 
 The first target is **Bazzite (KDE Plasma, NVIDIA)**; other distributions come later.
 
-> **Status: Phase 3, maintenance off by default.** Started normally, this version only *looks*
-> at your computer. Maintenance (installing, removing and updating apps, updating or rolling back
-> the system) is available only when the app is started with `--enable-maintenance`, and every
-> change is previewed and confirmed first. Phase 3 has **not yet been tested on a real system or
-> a Bazzite VM**: do not turn maintenance on outside a test VM until that test has passed.
+> **Status: Phase 4, read-only by default.** Started normally, this version only *looks* at your
+> computer. Maintenance (apps, system update and rollback) needs `--enable-maintenance`; managing
+> system services needs Advanced Mode (`--advanced`). Every change is previewed and confirmed first,
+> and the system asks for permission itself. Phases 3 and 4 have **not yet been tested on a real
+> system or a Bazzite VM**: do not use these switches outside a test VM until that test has passed.
 
 ## What it can show
 
@@ -25,6 +25,7 @@ The first target is **Bazzite (KDE Plasma, NVIDIA)**; other distributions come l
 | System | About This Computer · Show Uptime · Show System Versions · Show Recent Warnings · Show Failed Services · Show Logs for a Service |
 | Software | Show Installed Apps · Check for Updates · Show App Details |
 
+| Advanced (Phase 4, Advanced Mode only) | Start a Service · Stop a Service · Restart a Service · Start a Service at Startup · Don't Start a Service at Startup |
 | Maintenance (Phase 3, off by default) | Update Apps · Install an App · Remove an App · Update the System · Roll Back the System · Clean Up Package Lists |
 
 "Show Logs for a Service" and "Show App Details" let you pick the service or app from a list the
@@ -75,6 +76,29 @@ service refuses them anyway. With it:
 - Removing an app keeps your files and settings for it.
 
 Long operations can take several minutes. There is no progress bar or Cancel button yet.
+
+## Advanced Mode (Phase 4)
+
+```
+python3 -m lcc --advanced
+```
+
+Advanced Mode includes maintenance and adds **high-risk** operations: starting, stopping and
+restarting a system service, and choosing whether it starts at startup. A red banner shows while
+it is on. Each change works like maintenance (preview, confirmation, the system's own permission
+prompt, a receipt), and the confirmation also asks you to tick “I understand…” before it can go
+ahead.
+
+Limits that cannot be switched off:
+
+- One service at a time, chosen from a list. Only plain `.service` units.
+- Services the desktop, logins, permissions, updates or systemd itself need (for example D-Bus,
+  Polkit, the login manager, `systemd-*`, rpm-ostree) are never offered and are refused if asked
+  for, under any of their names.
+- No masking, no user services, no reboot or power actions, nothing that acts on many services.
+- Destructive operations (risk level 4) do not exist and are refused.
+
+Starting a service at startup takes effect at the next startup; the app does not reload systemd.
 
 ## Running from source (development)
 

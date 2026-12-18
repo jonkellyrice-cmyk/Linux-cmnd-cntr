@@ -29,7 +29,7 @@ class Confirmation(unittest.TestCase):
             preview=lambda p, c: Result(self.preview_status, f"Would change {p['n']}."),
             fingerprint=lambda p, c: self.state))
         self.audit = NullAuditLog()
-        self.svc = OperationService(reg, None, self.audit)
+        self.svc = OperationService(reg, None, self.audit, max_risk=RiskLevel.MODERATE)
 
     def tearDown(self):
         self.svc.shutdown()

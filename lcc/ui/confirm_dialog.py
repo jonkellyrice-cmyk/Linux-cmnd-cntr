@@ -10,9 +10,9 @@ confirmation token to OperationService, which checks it again.
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
-from lcc.core.model import Result
+from lcc.core.model import Result, RiskLevel
 from lcc.core.registry import Operation
 from lcc.ui.result_view import ResultView
 
@@ -49,6 +49,13 @@ class ConfirmDialog(QDialog):
         self.confirm_button.setAutoDefault(False)
         self.confirm_button.clicked.connect(self.accept)
         self.cancel_button.setDefault(True)
+        # Phase 4: a high-risk change also needs the person to tick that they understand.
+        self.understand = None
+        if op.risk >= RiskLevel.HIGH:
+            self.understand = QCheckBox("I understand this changes a running part of the system")
+            self.understand.setAccessibleName("I understand this changes a running part of the system")
+            self.understand.toggled.connect(self.confirm_button.setEnabled)
+            self.confirm_button.setEnabled(False)
 
         buttons = QHBoxLayout()
         buttons.addStretch(1)
@@ -59,11 +66,15 @@ class ConfirmDialog(QDialog):
         layout.addWidget(heading)
         layout.addWidget(self.preview_view, 1)
         layout.addWidget(facts)
+        if self.understand is not None:
+            layout.addWidget(self.understand)
         layout.addLayout(buttons)
         self.cancel_button.setFocus()
 
-    def buttons(self) -> list[QPushButton]:
-        return [self.cancel_button, self.confirm_button]
+    def buttons(self) -> list:
+        """Gamepad stops in order: Cancel, the 'I understand' box (high risk), Confirm."""
+        return [self.cancel_button] + ([self.understand] if self.understand is not None else []) \
+            + [self.confirm_button]
 
     def showEvent(self, event) -> None:  # noqa: N802 - Qt name
         super().showEvent(event)

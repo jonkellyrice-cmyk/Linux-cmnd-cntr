@@ -44,6 +44,7 @@ class Effect(Enum):
     CHANGES_APPS = "Installs, updates or removes apps"
     CHANGES_SYSTEM = "Changes the operating system (takes effect after a restart)"
     DELETES_CACHE = "Deletes cached files that are downloaded again when needed"
+    CHANGES_SERVICES = "Starts, stops or changes a background service of the system"
 
 
 class Status(Enum):
