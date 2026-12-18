@@ -63,7 +63,8 @@ class OperationService:
 
     @property
     def max_risk(self) -> RiskLevel:
-        """The session's ceiling. Read-only: it cannot be raised after start-up (Phase 4)."""
+        """The session's ceiling, set at start-up (Phase 4). A read-only property, so the app's own
+        code cannot change it by mistake. It is not a barrier against code running inside the app."""
         return self._max_risk
 
     def _call(self, fn, values, timeout: float):
@@ -156,7 +157,11 @@ class OperationService:
             if not isinstance(result, Result):
                 result = Result(Status.FAILED, "The operation returned no result.")
         except concurrent.futures.TimeoutError:
-            result = Result(Status.FAILED, f"Timed out after {op.timeout_s} seconds.")
+            if op.risk >= RiskLevel.LOW:  # the change may still be under way: say so, not "failed"
+                result = Result(Status.UNKNOWN, f"No result after {op.timeout_s} seconds. It may still finish; "
+                                                "check before trying again.")
+            else:
+                result = Result(Status.FAILED, f"Timed out after {op.timeout_s} seconds.")
         except Exception as exc:  # noqa: BLE001 - every failure becomes a result
             result = Result(Status.FAILED, "The operation failed.",
                             technical=f"{type(exc).__name__}: {exc}")

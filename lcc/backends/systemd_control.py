@@ -47,6 +47,11 @@ class ControlFailed(Exception):
     """systemd refused or failed the request. The message is systemd's."""
 
 
+class ControlNoAnswer(Exception):
+    """No answer in time. The request may still be carried out (for example if the
+    permission prompt is answered later), so the outcome is unknown, not a failure."""
+
+
 @dataclass(frozen=True)
 class Request:
     action: str
@@ -98,10 +103,10 @@ class SystemdControl:
         try:
             with open_dbus_connection(bus=self.bus) as conn:
                 reply = conn.send_and_get_reply(msg, timeout=self.timeout)
+        except TimeoutError as exc:  # before OSError: TimeoutError is a subclass of it
+            raise ControlNoAnswer("systemd did not answer in time (was the permission prompt left open?)") from exc
         except (OSError, KeyError) as exc:
             raise ControlUnavailable(f"cannot reach the system bus: {exc}") from exc
-        except TimeoutError as exc:
-            raise ControlFailed("systemd did not answer in time (was the permission prompt left open?)") from exc
         if reply.header.message_type.name == "error":
             name = reply.header.fields.get(HeaderFields.error_name, "")
             text = str(reply.body[0]) if reply.body else name

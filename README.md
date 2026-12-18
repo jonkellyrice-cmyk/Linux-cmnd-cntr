@@ -93,8 +93,9 @@ Limits that cannot be switched off:
 
 - One service at a time, chosen from a list. Only plain `.service` units.
 - Services the desktop, logins, permissions, updates or systemd itself need (for example D-Bus,
-  Polkit, the login manager, `systemd-*`, rpm-ostree) are never offered and are refused if asked
-  for, under any of their names.
+  Polkit, the login manager, `systemd-*`, rpm-ostree, bootc, uupd) are never offered and are
+  refused if asked for, under any of their names. So is a change that systemd would carry over to
+  one of them (for example stopping a service the login manager depends on).
 - No masking, no user services, no reboot or power actions, nothing that acts on many services.
 - Destructive operations (risk level 4) do not exist and are refused.
 

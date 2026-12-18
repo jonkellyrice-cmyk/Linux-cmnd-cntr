@@ -93,6 +93,22 @@ class SystemdControlIsNarrow(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 sc.build_request("stop", value)
 
+    def test_no_answer_is_not_reported_as_unreachable(self):
+        # Review finding 1: TimeoutError is an OSError; it must not read as "cannot reach the bus".
+        class Conn:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def send_and_get_reply(self, msg, timeout):
+                raise TimeoutError
+
+        with mock.patch.object(sc, "open_dbus_connection", lambda bus: Conn()):
+            with self.assertRaises(sc.ControlNoAnswer):
+                sc.SystemdControl().change("stop", "cups.service")
+
     def test_calls_allow_interactive_authorization_and_map_refusals(self):
         from jeepney import new_error
         from jeepney.low_level import MessageFlag
@@ -157,9 +173,22 @@ class ProtectedUnits(unittest.TestCase):
     def test_protected_list_covers_what_the_session_and_permissions_depend_on(self):
         for name in ("dbus.service", "dbus-broker.service", "polkit.service", "systemd-logind.service",
                      "systemd-journald.service", "sddm.service", "gdm.service", "display-manager.service",
-                     "rpm-ostreed.service", "user@1000.service", "getty@tty1.service", "dbus-org.freedesktop.login1.service"):
+                     "rpm-ostreed.service", "user@1000.service", "getty@tty1.service", "uupd.service",
+                     "bootc-fetch-apply-updates.service", "greenboot-healthcheck.service"):
             self.assertTrue(adv.is_protected(name), name)
-        self.assertFalse(adv.is_protected("cups.service"))
+        for name in ("cups.service", "dbus-org.bluez.service"):  # D-Bus aliases of ordinary services (review)
+            self.assertFalse(adv.is_protected(name), name)
+
+    def test_alias_of_a_protected_unit_is_refused(self):
+        # Changed after the Phase 4 review: there is no "dbus-" prefix any more; an alias such as
+        # dbus-org.freedesktop.login1.service is refused because the unit it names is protected.
+        self.fake.aliases["dbus-org.freedesktop.login1.service"] = "systemd-logind.service"
+        self.fake.units["systemd-logind.service"] = {**self.fake.units["cups.service"], "Id": "systemd-logind.service",
+                                                     "Names": ["systemd-logind.service",
+                                                               "dbus-org.freedesktop.login1.service"]}
+        r, token = self.svc.preview("advanced.service_stop", {"unit": "dbus-org.freedesktop.login1.service"})
+        self.assertEqual(token, "")
+        self.assertIn("essential", r.summary)
 
 
 class PolicyBypass(unittest.TestCase):

@@ -16,8 +16,8 @@ from __future__ import annotations
 import time
 
 from lcc.backends.dbus import DBusUnavailable
-from lcc.backends.systemd_control import (SERVICE_NAME, ControlFailed, ControlUnavailable, PermissionNotGiven,
-                                          build_request, check_unit)
+from lcc.backends.systemd_control import (SERVICE_NAME, ControlFailed, ControlNoAnswer, ControlUnavailable,
+                                          PermissionNotGiven, build_request, check_unit)
 from lcc.core.model import Effect, KeyValue, Result, RiskLevel, Status
 from lcc.core.params import Identifier, ParamError, ParamSchema
 from lcc.core.registry import Category, Operation, Registry, Reversibility
@@ -32,14 +32,19 @@ MAX_LISTED = 1000
 SETTLE_S = 30.0  # how long to wait for a start or stop to finish before reporting
 
 # Units this app never changes. Exact names, then name prefixes. Checked against every
-# name a unit has, so an alias (e.g. display-manager.service) cannot get round it.
+# name a unit has, so an alias (e.g. display-manager.service) cannot get round it, and
+# against the units a change would carry along (see knock_on_problem, install_problem).
+# Not a "dbus-" prefix: ordinary services (bluetooth, NetworkManager) get "dbus-org.*"
+# aliases once enabled, and the app must still be able to undo its own change.
 PROTECTED_NAMES = frozenset({
     "dbus.service", "dbus-broker.service", "polkit.service", "display-manager.service", "sddm.service",
-    "gdm.service", "lightdm.service", "rpm-ostreed.service", "auditd.service", "emergency.service",
-    "rescue.service", "flatpak-system-helper.service", "accounts-daemon.service",
+    "gdm.service", "lightdm.service", "auditd.service", "emergency.service", "rescue.service",
+    "flatpak-system-helper.service", "accounts-daemon.service",
 })
-PROTECTED_PREFIXES = ("systemd-", "dbus-", "polkit", "user@", "user-runtime-dir@", "getty@", "serial-getty@",
-                      "autovt@", "container-getty@", "initrd-", "ostree-")
+PROTECTED_PREFIXES = ("systemd-", "polkit", "user@", "user-runtime-dir@", "getty@", "serial-getty@",
+                      "autovt@", "container-getty@", "initrd-", "ostree-",
+                      # updates and anything that may reboot to apply one
+                      "rpm-ostree", "bootc", "uupd", "greenboot", "ublue-update")
 TRANSITIONAL = ("activating", "deactivating", "reloading", "refreshing")
 
 
@@ -60,7 +65,59 @@ def fingerprint_of(props: dict, file_state: str) -> str:
                      str(props.get("FragmentPath", ""))))
 
 
-def check_action(action: str, props: dict, file_state: str) -> str | None:
+def knock_on_problem(action: str, props: dict) -> str | None:
+    """A protected unit that systemd would stop along with this change, if any.
+
+    Stopping or restarting a unit also stops (or restarts) the units bound to it, that
+    require it, or that are part of it; starting one stops the units it conflicts with."""
+    unit = props.get("Id", "this service")
+    if action in ("stop", "restart"):
+        hit = protected_among(set(props.get("BoundBy", ())) | set(props.get("RequiredBy", ()))
+                              | set(props.get("ConsistsOf", ())))
+        if hit:
+            return f"Doing this to {unit} would also stop {', '.join(hit)}, which the system needs."
+    if action in ("start", "restart"):
+        hit = protected_among(set(props.get("Conflicts", ())) | set(props.get("ConflictedBy", ())))
+        if hit:
+            return f"Starting {unit} would stop {', '.join(hit)}, which the system needs."
+    return None
+
+
+def parse_install(text: str) -> tuple[list[str], list[str]]:
+    """Also= and Alias= names from a unit file's [Install] section (pure)."""
+    also, alias, section = [], [], ""
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line[0] in "#;":
+            continue
+        if line.startswith("["):
+            section = line
+            continue
+        if section == "[Install]" and "=" in line:
+            key, value = (x.strip() for x in line.split("=", 1))
+            if key == "Also":
+                also += value.split()
+            elif key == "Alias":
+                alias += value.split()
+    return also, alias
+
+
+def install_problem(action: str, props: dict, install: tuple[list[str], list[str]] | None) -> str | None:
+    """Enabling or disabling also acts on the unit file's Also= units and Alias= names."""
+    if action not in ("enable", "disable"):
+        return None
+    unit = props.get("Id", "this service")
+    if install is None:
+        return f"The startup settings of {unit} could not be read, so this app will not change them."
+    also, alias = install
+    hit = sorted(set(protected_among(also + alias)) | {n for n in also + alias if "%" in n})
+    if hit:
+        return f"Changing {unit} at startup would also change {', '.join(hit)}, which this app does not touch."
+    return None
+
+
+def check_action(action: str, props: dict, file_state: str,
+                 install: tuple[list[str], list[str]] | None = None) -> str | None:
     """Why this action cannot or need not be done now, or None if it can."""
     unit = props.get("Id", "this service")
     names = list(props.get("Names", ())) or [unit]
@@ -94,7 +151,7 @@ def check_action(action: str, props: dict, file_state: str) -> str | None:
     elif action == "disable":
         if file_state not in ("enabled", "enabled-runtime"):
             return f"{unit} does not start at startup. Nothing to do."
-    return None
+    return knock_on_problem(action, props) or install_problem(action, props, install)
 
 
 WHAT_HAPPENS = {
@@ -108,9 +165,10 @@ WHAT_HAPPENS = {
 }
 
 
-def build_preview(action: str, props: dict, file_state: str) -> Result:
+def build_preview(action: str, props: dict, file_state: str,
+                  install: tuple[list[str], list[str]] | None = None) -> Result:
     unit = props.get("Id", "?")
-    problem = check_action(action, props, file_state)
+    problem = check_action(action, props, file_state, install)
     if problem:
         return Result(Status.FAILED, problem)
     needed_by = sorted(set(props.get("RequiredBy", ())) | set(props.get("WantedBy", ())))
@@ -140,13 +198,24 @@ def read_unit(ctx, unit: str) -> tuple[dict, str]:
     return props, file_state
 
 
+def read_install(ctx, props: dict) -> tuple[list[str], list[str]] | None:
+    """The unit file's [Install] Also=/Alias= names, or None if it cannot be read. Read-only."""
+    path = str(props.get("FragmentPath") or "")
+    if not path.startswith("/") or not path.endswith(".service"):
+        return None
+    text = ctx.files.read(path)
+    return None if text is None else parse_install(text)
+
+
 def unit_choices(ctx) -> dict:
     loaded = ctx.system_bus.call(SYSTEMD, MANAGER_PATH, MANAGER, "ListUnits")[0]
     files = ctx.system_bus.call(SYSTEMD, MANAGER_PATH, MANAGER, "ListUnitFiles")[0]
     out: dict[str, str] = {}
     for u in loaded:
         out[str(u[0])] = f"{u[0]} — {u[1]}" if u[1] else str(u[0])
-    for path, _state in files:
+    for path, state in files:
+        if state == "alias":  # offer each service once, by its own name
+            continue
         out.setdefault(str(path).rsplit("/", 1)[-1], str(path).rsplit("/", 1)[-1])
     items = []
     for name, label in out.items():
@@ -169,13 +238,14 @@ def _make_preview(action):
             props, file_state = read_unit(ctx, params["unit"])
         except DBusUnavailable as exc:
             return Result(Status.UNSUPPORTED, "The service manager (systemd) could not be reached.", technical=str(exc))
-        return build_preview(action, props, file_state)
+        install = read_install(ctx, props) if action in ("enable", "disable") else None
+        return build_preview(action, props, file_state, install)
     return preview
 
 
 def _fingerprint(params, ctx) -> str:
     props, file_state = read_unit(ctx, params["unit"])
-    return fingerprint_of(props, file_state)
+    return fingerprint_of(props, file_state) + "|" + repr(read_install(ctx, props))
 
 
 def _settle(ctx, unit: str, sleep=time.sleep, clock=time.monotonic) -> dict:
@@ -211,6 +281,19 @@ def outcome(action: str, unit: str, props: dict, file_state: str) -> Result:
                   f"{unit} will no longer start at startup." if ok else f"{unit} still starts at startup.", (state,))
 
 
+def no_answer(ctx, unit: str, technical: str) -> Result:
+    """systemd did not answer in time: the change may still happen. Say so, with what is there now."""
+    summary = (f"No answer in time for {unit}. The change may still happen if permission is given later. "
+               "Check the service before trying again.")
+    try:
+        props, file_state = read_unit(ctx, unit)
+    except DBusUnavailable:
+        return Result(Status.UNKNOWN, summary, technical=technical)
+    return Result(Status.UNKNOWN, summary, (KeyValue("Service now", (
+        ("Service", unit), ("Now", f"{props.get('ActiveState', '?')} ({props.get('SubState', '?')})"),
+        ("Starts at startup", file_state))),), technical=technical)
+
+
 def _make_run(action):
     def run(params, ctx) -> Result:
         unit = params["unit"]
@@ -218,7 +301,8 @@ def _make_run(action):
         try:
             # Guard inside the runner too: whatever called it, a protected unit is never changed.
             props, file_state = read_unit(ctx, unit)
-            problem = check_action(action, props, file_state)
+            install = read_install(ctx, props) if action in ("enable", "disable") else None
+            problem = check_action(action, props, file_state, install)
             if problem:
                 return Result(Status.FAILED, f"Nothing was changed. {problem}", technical=technical)
             ctx.systemd_control.change(action, unit)
@@ -227,6 +311,8 @@ def _make_run(action):
         except ValueError as exc:  # check_unit: not a single plain service unit
             return Result(Status.FAILED, "Nothing was changed: that is not a single service.",
                           technical=f"{technical}\n{exc}")
+        except ControlNoAnswer as exc:
+            return no_answer(ctx, unit, f"{technical}\n{exc}")
         except PermissionNotGiven as exc:
             return Result(Status.FAILED, "Permission was not given, so nothing was changed.",
                           technical=f"{technical}\n{exc}")

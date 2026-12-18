@@ -28,7 +28,8 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
    `MODERATE` in Phase 3, and to `HIGH` in Phase 4). The service refuses anything above it, before any
    code of the operation runs; Destructive stays refused. Raising it again is a reviewed change in a
    later phase, never a setting. Each session has its own ceiling, at or below the build's, fixed
-   when the service is built and read-only afterwards. It defaults to **read-only**; the app uses
+   when the service is built and read-only afterwards (this stops the app's own code changing it by
+   mistake; it is not a barrier against code running inside the app). It defaults to **read-only**; the app uses
    `MODERATE` only with `--enable-maintenance` and `HIGH` only with `--advanced`
    (`lcc/ui/app.py: session_ceiling`). (`tests/core/test_service.py`, `tests/security/`)
 3. **Typed parameters.** Unknown keys, wrong types, out-of-range numbers, option-like values
@@ -77,7 +78,14 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
     exactly five requests (StartUnit, StopUnit, RestartUnit, EnableUnitFiles, DisableUnitFiles), with
     every argument fixed except one checked `.service` name. Only `lcc/operations/advanced.py` uses it.
     That module refuses protected units under every name (aliases included), at preview and again
-    inside the runner. `systemctl` stays off the program allowlist: it can also reboot, isolate, mask
+    inside the runner. It also refuses a change that systemd would carry over to a protected unit:
+    stopping or restarting a unit that a protected unit is bound to, requires or is part of;
+    starting a unit that conflicts with one; and enabling or disabling a unit whose `[Install]`
+    section names a protected unit in `Also=` or `Alias=` (or whose install settings cannot be read).
+    Protected: D-Bus, Polkit, `systemd-*`, display managers, login sessions and gettys, and anything
+    that updates the system or may reboot to apply an update (`rpm-ostree*`, `bootc*`, `uupd*`,
+    `greenboot*`, `ublue-update*`). If systemd gives no answer in time, the result says the outcome
+    is unknown and shows the service's state, never "failed". `systemctl` stays off the program allowlist: it can also reboot, isolate, mask
     and more. (`tests/security/test_privilege_and_bypass.py`)
 
 ## Privileged work

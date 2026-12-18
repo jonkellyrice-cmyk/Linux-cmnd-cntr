@@ -150,6 +150,15 @@ class Service(unittest.TestCase):
         self.assertIs(result.status, Status.FAILED)
         self.assertLess(time.time() - start, 4.5)
 
+    def test_timed_out_change_is_unknown_not_failed(self):
+        # Phase 4 review, finding 1: a change that ran out of time may still finish.
+        self.reg.register(Operation("t.slowchange", "Slow change", Category.SYSTEM, "s", RiskLevel.LOW,
+                                    (Effect.READS_SYSTEM_STATE,), lambda p, c: time.sleep(5), timeout_s=1,
+                                    reversible=Reversibility.NONE))
+        result, _ = self.svc.run("t.slowchange")
+        self.assertIs(result.status, Status.UNKNOWN)
+        self.assertIn("may still finish", result.summary)
+
 
 if __name__ == "__main__":
     unittest.main()
