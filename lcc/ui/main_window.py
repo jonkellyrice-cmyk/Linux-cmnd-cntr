@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, 
 from lcc.core.model import Result, Status
 from lcc.core.registry import Category, Registry
 from lcc.core.service import OperationRefused, OperationService
+from lcc.ui.gamepad import GamepadNavigator
 from lcc.ui.operation_card import OperationCard
 from lcc.ui.result_view import ResultView
 
@@ -79,7 +80,7 @@ class MainWindow(QMainWindow):
         self.card_host = QWidget()
         self.card_layout = QVBoxLayout(self.card_host)
         self.card_layout.setAlignment(Qt.AlignTop)
-        card_scroll = QScrollArea()
+        self.card_scroll = card_scroll = QScrollArea()
         card_scroll.setWidgetResizable(True)
         card_scroll.setWidget(self.card_host)
 
@@ -106,6 +107,8 @@ class MainWindow(QMainWindow):
 
         self.sidebar.setCurrentRow(0)
         self.refresh_cards()
+        # Gamepad input; started by the app (lcc.ui.app), not in tests.
+        self.gamepad = GamepadNavigator(self)
 
     # -- catalogue ------------------------------------------------------------
 
@@ -137,6 +140,10 @@ class MainWindow(QMainWindow):
         if not ops:
             self.card_layout.addWidget(QLabel("No operations match. Try a different word."))
 
+    def visible_cards(self) -> list[OperationCard]:
+        items = (self.card_layout.itemAt(i).widget() for i in range(self.card_layout.count()))
+        return [w for w in items if isinstance(w, OperationCard)]
+
     # -- running --------------------------------------------------------------
 
     def run_operation(self, op_id: str) -> None:
@@ -160,5 +167,6 @@ class MainWindow(QMainWindow):
             self.result_view.show_result(self.registry.get(op_id).title, result, seconds)
 
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt name
+        self.gamepad.close()
         self.service.shutdown()
         super().closeEvent(event)

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import sys
 
+from PySide6.QtCore import QTimer
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
@@ -27,4 +28,5 @@ def main(argv: list[str] | None = None) -> int:
     window = MainWindow(registry, service, subtitle=f"{ctx.platform.description} · version {__version__} · "
                                                     "read-only mode")
     window.show()
+    QTimer.singleShot(0, window.gamepad.start)
     return app.exec()

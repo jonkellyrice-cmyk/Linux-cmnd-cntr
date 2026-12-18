@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
 
-          new_version=$(sed -n -E 's/^[[:space:]]*<release[^>]*version="?([^"]+)"?.*/\1/p; s/^[[:space:]]*<component[^>]*version="?([^"]+)"?.*/\1/p' io.github.ublue_os.yafti_gtk.metainfo.xml | head -n1)
+          new_version=$(sed -n -E 's/^[[:space:]]*<release[^>]*version="?([^"]+)"?.*/\1/p; s/^[[:space:]]*<component[^>]*version="?([^"]+)"?.*/\1/p' data/io.github.jonkellyrice.LinuxCommandCenter.metainfo.xml | head -n1)
 
           if [ -z "$new_version" ]; then
             echo "No version found in manifest"

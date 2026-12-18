@@ -54,13 +54,18 @@ QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -t . -v
 Parsers are tested against hand-written samples in `tests/fixtures/` that follow each tool's
 documented output format. They are not yet captured from a real Bazzite machine.
 
-## Legacy: Bazzite Portal (yafti-gtk)
+## Gamepad
+
+A gamepad works too: the D-pad or left stick moves between operations, A (✕) runs one,
+X (▢) searches, B (○) goes back, and LB/RB switch category. It needs the SDL3 library;
+without it the app simply runs without gamepad support.
+
+## Origin
 
 This repository is a fork of [ublue-os/yafti-gtk](https://github.com/ublue-os/yafti-gtk)
-(GPL-3.0), the "Bazzite Portal" by the Universal Blue contributors. The original application,
-`yafti_gtk.py`, and its controller tests are still here unchanged. They will be retired once the
-gamepad support has been carried over to the new app. Its gamepad handling is the part
-being reused. Linux Command Center is not affiliated with or endorsed by Universal Blue or Bazzite.
+(GPL-3.0), the "Bazzite Portal" by the Universal Blue contributors. Its gamepad handling was
+carried over into `lcc/input/`; the original application has been removed. Linux Command Center
+is not affiliated with or endorsed by Universal Blue or Bazzite.
 
 ## License
 
