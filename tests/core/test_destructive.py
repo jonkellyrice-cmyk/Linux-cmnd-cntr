@@ -120,7 +120,8 @@ class Destructive(unittest.TestCase):
             self.refused(self.svc(), "made-up-token")
 
     def test_bad_phrase_from_the_operation_gives_no_token(self):
-        for bad in ("", "   ", "a\nb", "x" * 201, None):
+        for bad in ("", "   ", "a\nb", "a\rb", "a\tb", "x" * 201, None, "erase\u200bloop7",
+                    "erase \u202eloop7", "éfface", 7):
             reg = Registry()
             reg.register(Operation(
                 "test.bad", "Bad", Category.ADVANCED, "s", RiskLevel.DESTRUCTIVE, (Effect.ERASES_DATA,),
@@ -166,7 +167,27 @@ class Destructive(unittest.TestCase):
             _, token = svc.preview("test.wipe")
             self.assertIn("waiting for the password", self.refused(svc, token))
 
+    def test_preview_that_expired_during_the_password_prompt_refused(self):
+        created = time.time()
+
+        class SlowGate(Gate):
+            def authorize(self, title):
+                clock.return_value = created + 121  # the person took over two minutes
+                return True, "authorized"
+
+        with approved("test.wipe"), mock.patch.object(service_mod.time, "time", return_value=created) as clock:
+            svc = self.svc(SlowGate())
+            _, token = svc.preview("test.wipe")
+            self.assertIn("2 minutes", self.refused(svc, token))
+
     # --- fresh password ------------------------------------------------------------------
+    def test_only_a_real_true_from_the_gate_counts(self):
+        for answer in (("yes", "x"), (1, "x"), ([True], "x"), (None, "x")):
+            with approved("test.wipe"), self.subTest(answer=answer):
+                svc = self.svc(Gate(answer))
+                _, token = svc.preview("test.wipe")
+                self.refused(svc, token)
+
     def test_password_refused_cancelled_missing_or_broken_means_no_run(self):
         for gate in (Gate((False, "not authorized")), Gate((False, "cancelled")), None,
                      Gate(exc=RuntimeError("bus gone")), SimpleNamespace()):

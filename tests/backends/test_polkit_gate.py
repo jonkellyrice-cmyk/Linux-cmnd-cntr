@@ -46,14 +46,14 @@ class StartTime(unittest.TestCase):
 
 class Call(unittest.TestCase):
     def test_one_fixed_action_with_interaction_and_this_process(self):
-        sig, body = build_call(42, 99, 1000, "Erase disk")
+        sig, body = build_call(42, 99, 1000, "lcc-abc")
         self.assertEqual(sig, "(sa{sv})sa{ss}us")
         subject, action, details, flags, cancel_id = body
         self.assertEqual(subject, ("unix-process", {"pid": ("u", 42), "start-time": ("t", 99), "uid": ("i", 1000)}))
         self.assertEqual(action, ACTION_ID)
         self.assertEqual(flags, 1)
-        self.assertEqual(cancel_id, "")
-        self.assertIn("Erase disk", details["polkit.message"])
+        self.assertEqual(cancel_id, "lcc-abc")
+        self.assertEqual(details, {})  # polkit.* keys are for privileged callers
 
     @unittest.skipUnless(polkit_gate.HAVE_JEEPNEY, "jeepney not installed")
     def test_sends_only_check_authorization_to_polkit(self):
@@ -67,7 +67,18 @@ class Call(unittest.TestCase):
         self.assertEqual(f[HeaderFields.interface], "org.freedesktop.PolicyKit1.Authority")
         self.assertEqual(msg.body[0][1]["pid"], ("u", os.getpid()))
         self.assertEqual(msg.body[1], ACTION_ID)
+        self.assertTrue(msg.body[4].startswith("lcc-"))
         self.assertEqual(timeout, 7)
+
+    @unittest.skipUnless(polkit_gate.HAVE_JEEPNEY, "jeepney not installed")
+    def test_timeout_cancels_that_same_prompt_and_says_no(self):
+        conn = Conn(exc=TimeoutError())
+        ok, _ = gate(conn).authorize("x")
+        self.assertFalse(ok)
+        from jeepney.low_level import HeaderFields
+        (check, _), (cancel, _) = conn.sent
+        self.assertEqual(cancel.header.fields[HeaderFields.member], "CancelCheckAuthorization")
+        self.assertEqual(cancel.body, (check.body[4],))
 
 
 @unittest.skipUnless(polkit_gate.HAVE_JEEPNEY, "jeepney not installed")

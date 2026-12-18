@@ -43,6 +43,13 @@ DESTRUCTIVE_TTL_S = 120  # the person confirms what they just saw, not something
 PHRASE_MAX = 200
 
 
+def phrase_is_typeable(phrase: object) -> bool:
+    """A confirmation phrase must look on screen exactly like what is typed: printable ASCII
+    and plain spaces only, not blank, at most PHRASE_MAX characters. Pure."""
+    return (isinstance(phrase, str) and bool(phrase.strip()) and len(phrase) <= PHRASE_MAX
+            and all(" " <= ch <= "~" for ch in phrase))
+
+
 def destructive_allowed() -> bool:
     return bool(DESTRUCTIVE_APPROVED)
 
@@ -113,8 +120,7 @@ class OperationService:
                           technical=f"{type(exc).__name__}: {exc}"), ""
         if not isinstance(result, Result) or result.status in (Status.FAILED, Status.UNSUPPORTED):
             return (result if isinstance(result, Result) else Result(Status.FAILED, "No preview.")), ""
-        if op.confirm_phrase is not None and (not isinstance(phrase, str) or not phrase.strip()
-                                              or len(phrase) > PHRASE_MAX or "\n" in phrase):
+        if op.confirm_phrase is not None and not phrase_is_typeable(phrase):
             return Result(Status.FAILED, "No confirmation text could be made for this target."), ""
         token = secrets.token_urlsafe(16)
         with self._lock:
@@ -191,9 +197,11 @@ class OperationService:
                     ok, why = gate.authorize(op.title) if gate is not None else (False, "no permission check")
                 except Exception as exc:  # noqa: BLE001 - fail closed
                     ok, why = False, f"{type(exc).__name__}: {exc}"
-                if not ok:
+                if ok is not True:
                     refuse(f"The administrator password was not confirmed ({why}), so nothing was done.")
-                # The password prompt can stay open for minutes: check the target once more.
+                # The password prompt can stay open for minutes: check the time and the target once more.
+                if time.time() - pending.created >= ttl:
+                    refuse(f"The preview is more than {ttl // 60} minutes old. Preview it again.")
                 if not target_unchanged():
                     refuse("Something changed while waiting for the password, so nothing was done.")
 

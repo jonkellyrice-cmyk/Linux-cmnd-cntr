@@ -14,12 +14,14 @@ What this is and is not:
 - It fails closed: if the policy file is not installed, Polkit is unreachable, or the
   person cancels, the answer is "not authorized".
 
-One D-Bus method is sent: org.freedesktop.PolicyKit1.Authority.CheckAuthorization, with
-the AllowUserInteraction flag. Nothing else.
+Two D-Bus methods are sent, both to org.freedesktop.PolicyKit1.Authority: CheckAuthorization,
+with the AllowUserInteraction flag, and, only if that times out, CancelCheckAuthorization for
+that same request so its prompt closes. Nothing else.
 """
 from __future__ import annotations
 
 import os
+import uuid
 
 try:
     from jeepney import DBusAddress, new_method_call
@@ -47,9 +49,10 @@ def subject_for(pid: int, start_time: int, uid: int) -> tuple:
     return ("unix-process", {"pid": ("u", pid), "start-time": ("t", start_time), "uid": ("i", uid)})
 
 
-def build_call(pid: int, start_time: int, uid: int, operation_title: str) -> tuple[str, tuple]:
-    details = {"polkit.message": f"Authenticate to confirm: {operation_title[:120]}"}
-    return "(sa{sv})sa{ss}us", (subject_for(pid, start_time, uid), ACTION_ID, details, ALLOW_USER_INTERACTION, "")
+def build_call(pid: int, start_time: int, uid: int, cancel_id: str) -> tuple[str, tuple]:
+    # No details: Polkit keeps "polkit.*" keys for privileged callers, so the prompt's text
+    # comes from the policy file's <message>.
+    return "(sa{sv})sa{ss}us", (subject_for(pid, start_time, uid), ACTION_ID, {}, ALLOW_USER_INTERACTION, cancel_id)
 
 
 def _system_bus():
@@ -74,12 +77,21 @@ class FreshAuthGate:
             return False, "the jeepney D-Bus library is not installed"
         try:
             pid = os.getpid()
-            signature, body = build_call(pid, process_start_time(self._read_stat(pid)), os.getuid(),
-                                         str(operation_title))
+            cancel_id = f"lcc-{uuid.uuid4().hex}"
+            signature, body = build_call(pid, process_start_time(self._read_stat(pid)), os.getuid(), cancel_id)
             addr = DBusAddress(AUTHORITY_PATH, bus_name=POLKIT, interface=AUTHORITY)
             msg = new_method_call(addr, "CheckAuthorization", signature, body)
             with (self._connect or _system_bus)() as conn:
-                reply = conn.send_and_get_reply(msg, timeout=self.timeout)
+                try:
+                    reply = conn.send_and_get_reply(msg, timeout=self.timeout)
+                except TimeoutError:
+                    # Close the prompt nobody is waiting for any more; its answer would be ignored.
+                    try:
+                        conn.send_and_get_reply(new_method_call(addr, "CancelCheckAuthorization", "s",
+                                                                (cancel_id,)), timeout=5)
+                    except Exception:  # noqa: BLE001
+                        pass
+                    raise
             if reply.header.message_type.name == "error":
                 return False, f"Polkit refused: {reply.body[0] if reply.body else 'error'}"
             authorized, challenge, _details = reply.body[0]

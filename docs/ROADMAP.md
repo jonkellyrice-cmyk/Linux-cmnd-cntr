@@ -22,7 +22,8 @@ A safe run of the whole app, in a real VM (Bazzite first, then the Phase 6 platf
 - tests and benchmarks every operation **in the order it needs** (read-only first, then maintenance,
   then Advanced Mode; destructive safeguards only against loop devices; never a real user disk);
 - checks the things only a real system can show: the Polkit prompts (KDE desktop and Gaming Mode),
-  rpm-ostree vs bootc on Bazzite, real `flatpak` and tool output against the parsers, systemd's
+  rpm-ostree vs bootc on Bazzite, the Phase 5 fresh-password check against a real Polkit (with the
+  policy file installed in the VM only), real `flatpak` and tool output against the parsers, systemd's
   answers, whether `auth_admin_keep` is reused, and that the protected-unit list is complete;
 - produces a **report of what works, what does not, and why**, with timings.
 

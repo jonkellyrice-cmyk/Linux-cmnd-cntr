@@ -97,7 +97,8 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
       approval of one operation, given in a reviewed change after that operation was tested on loop
       devices in a VM;
     - the session's ceiling is Destructive;
-    - it was previewed less than **2 minutes** ago, with the same parameters (single-use token);
+    - it was previewed less than **2 minutes** ago, with the same parameters (single-use token),
+      checked when Confirm is pressed and again after the password prompt;
     - the person typed the phrase **exactly** (no trimming, same case); a wrong phrase spends the token;
     - the target's fingerprint is unchanged, checked before the password prompt **and again after
       it**, because the prompt can stay open for minutes;
@@ -105,6 +106,8 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
       authorize this process for the app's own action `…confirm-destructive`, whose policy
       (`data/io.github.jonkellyrice.LinuxCommandCenter.policy`) is `auth_admin`, never `auth_admin_keep`.
       Without that policy installed, or with no bus, a cancelled prompt, or any error, the answer is no.
+      If no answer comes in 5 minutes, the app cancels that prompt and the answer is no. The
+      phrase must be printable ASCII, so what is shown is exactly what must be typed.
 
     **What the fresh-password check is not:** the app asks Polkit about itself and then decides, so it
     proves a person deliberately authenticated; it is not the security boundary. The boundary stays the
