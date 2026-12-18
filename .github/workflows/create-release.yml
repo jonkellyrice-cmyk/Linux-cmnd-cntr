@@ -3,14 +3,13 @@ name: Create Release
 env:
   WORKFLOW_VERSION: 1
 
+# Manual only: releases are published only when the owner starts this workflow.
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 jobs:
   create_release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write

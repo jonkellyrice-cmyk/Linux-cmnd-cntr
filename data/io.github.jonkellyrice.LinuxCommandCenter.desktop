@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Linux Command Center
+GenericName=System Information and Tools
+Comment=See what your computer is doing and manage it without a terminal
+Exec=linux-command-center
+Icon=utilities-system-monitor
+Terminal=false
+Type=Application
+Categories=System;Settings;Monitor;
+Keywords=system;disk;drive;storage;gpu;nvidia;network;process;task manager;control panel;logs;updates;
+StartupNotify=true

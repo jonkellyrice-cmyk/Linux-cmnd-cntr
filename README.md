@@ -1,126 +1,67 @@
-# Bazzite Portal
+# Linux Command Center
 
-## Demo - KDE Plasma
-![Bazzite Portal Demo (KDE Plasma)](assets/demo.gif)
+A graphical, safety-first command center for Linux. You choose **what you want to know or do**
+("Show Storage Devices", "What's Using My Computer?"), not which command to type. Every operation
+has a plain-English explanation, a safety label, and results shown as readable tables, gauges and
+summaries. The commands used are available under **Technical details**, but you never need them.
 
-## Demo - GNOME
-![Bazzite Portal Demo (GNOME)](assets/demo-gnome.gif)
+The first target is **Bazzite (KDE Plasma, NVIDIA)**; other distributions come later.
 
-A GTK4 interface for the Bazzite Portal, providing quick access to various useful scripts, fixes, and QOL tweaks for the terminal averse. Supports mouse, keyboard, and gamepad.
+> **Status: Phase 1, read-only.** This version only *looks* at your computer. It cannot install,
+> remove, change or delete anything. The operation service refuses every operation above
+> "Read-only", and a test checks that.
 
-On installed systems, the default configuration file is located at:
+## What it can show (Phase 1)
+
+| Category | Operations |
+|---|---|
+| Storage | Show Storage Devices · Check Free Space · Check Drive Health · Show Mounted Drives |
+| Hardware | Identify Processor · Show Memory Usage · Show Temperatures · Show USB Devices |
+| Graphics | Identify Graphics Cards · NVIDIA Driver & GPU Status |
+| Processes | Show Running Programs · What's Using My Computer? |
+| Network | Show Network Adapters · Show IP Addresses · Show DNS Settings · Check Internet Connection |
+| System | About This Computer · Show Uptime · Show System Versions · Show Recent Warnings · Show Failed Services |
+| Software | Show Installed Apps · Check for Updates |
+
+"Check for Updates" contacts the internet to look for app updates; it installs nothing.
+
+## Safety model
+
+Operations are classified from 0 (read-only) to 4 (destructive). The classification lives in the
+application's own code, never in a configuration file, and is enforced by the operation service,
+not by hiding buttons. Programs are run from fixed, root-owned paths with argument lists. No shell
+is ever used, so nothing typed into the app can become a command. See
+[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Running from source (development)
+
+Requires Python 3.11+, PySide6, psutil and jeepney.
+
 ```
-/usr/share/yafti/yafti.yml
-```
-
-## Installing
-
-Bazzite includes the Portal by default.
-
-On Fedora/Fedora based systems, install the [Terra repository](https://terra.fyralabs.com/).
-Then, run the following command:
-
-```
-sudo dnf install bazzite-portal
-```
-
-## Running
-
-The application requires a YAML configuration file path as a command-line argument.
-
-One-shot actions open commands in your system's default terminal through `xdg-terminal-exec`.
-Actions with options can define a modal with explicit buttons and a headless status check.
-
-### On Bazzite (default config)
-
-```bash
-yafti_gtk.py /usr/share/yafti/yafti.yml
-```
-
-### With Custom Config
-
-```bash
-yafti_gtk.py /path/to/custom/yafti.yml
-```
-
-### Desktop Shortcut
-
-The installed desktop file automatically launches with the default Bazzite config path. You can find it in your application menu as "Bazzite Portal".
-
-## Controller support
-
-The app uses **SDL3 (3.2+)** for gamepad navigation, with no additional Python
-package. All connected SDL-recognized gamepads can control the app using SDL's
-default filtering. Controller support starts automatically; mouse and keyboard
-remain available if SDL3 is missing.
-
-- **D-pad / stick up and down:** navigate actions.
-- **A / Cross:** select. **B / Circle:** back or clear search.
-- **LB / RB:** switch tabs.
-- **X / Square:** focus search and request Steam's keyboard in Gaming Mode.
-- **Y / Triangle:** toggle Launch at startup.
-
-Button glyphs appear when a controller is used. For Steam Gaming Mode, add the
-app as a non-Steam game.
-
-## Configuration
-
-The app reads a `yafti.yml` configuration file to populate tabs and actions.
-
-One-shot actions launch directly in a terminal:
-
-```yaml
-screens:
-  - title: "Category Name"
-    actions:
-      - title: "Action Title"
-        description: "Optional description"
-        script: "command to run"
+python3 -m pip install --user PySide6 psutil jeepney
+python3 -m lcc
 ```
 
-Managed actions open a modal instead. The modal runs `status_script` headlessly, then shows the configured buttons:
+A terminal-free installer (Flatpak or another format) is still an open decision; see
+`docs/ARCHITECTURE.md`, decision R1.
 
-```yaml
-screens:
-  - title: "Category Name"
-    actions:
-      - id: "sunshine"
-        title: "Sunshine"
-        description: "A self-hosted game stream host for Moonlight"
-        status_script: |
-          if systemctl is-enabled --user app-dev.lizardbyte.app.Sunshine.service >/dev/null 2>&1; then
-            echo enable
-          else
-            echo disable
-          fi
-        options:
-          - id: "enable"
-            label: "Enable"
-            script: "ujust setup-sunshine enable"
-          - id: "disable"
-            label: "Disable"
-            script: "ujust setup-sunshine disable"
+## Tests
+
+```
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -t . -v
 ```
 
-Rules:
+Parsers are tested against hand-written samples in `tests/fixtures/` that follow each tool's
+documented output format. They are not yet captured from a real Bazzite machine.
 
-- Actions with `options` or `status_script` use the modal flow.
-- Actions with only `script` launch directly in a terminal.
-- `status_script` should print a short stable status string such as `enable`, `disable`, or `install-beta`.
-- Modal button highlighting matches the returned status string against the option `id`.
+## Legacy: Bazzite Portal (yafti-gtk)
 
-## Development
+This repository is a fork of [ublue-os/yafti-gtk](https://github.com/ublue-os/yafti-gtk)
+(GPL-3.0), the "Bazzite Portal" by the Universal Blue contributors. The original application,
+`yafti_gtk.py`, and its controller tests are still here unchanged. They will be retired once the
+gamepad support has been carried over to the new app. Its gamepad handling is the part
+being reused. Linux Command Center is not affiliated with or endorsed by Universal Blue or Bazzite.
 
-Run controller tests:
+## License
 
-```bash
-python3 -m unittest discover -s tests -v
-```
-
-Check scrolling on Linux with GTK4 and Xvfb:
-
-```bash
-xvfb-run -a python3 tests/gtk_scroll_smoke.py
-```
-
-Distribution packages should include the native `SDL3` dependency.
+GPL-3.0-only, as inherited from yafti-gtk. See `LICENSE`.

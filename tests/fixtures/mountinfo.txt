@@ -1,0 +1,6 @@
+22 1 0:20 / / ro,relatime shared:1 - composefs composefs ro
+23 22 259:5 /root /sysroot rw,relatime shared:2 - btrfs /dev/mapper/luks-0a1b rw
+24 22 259:5 /var /var rw,relatime shared:3 - btrfs /dev/mapper/luks-0a1b rw
+25 22 0:5 / /proc rw,nosuid - proc proc rw
+26 22 259:2 / /boot/efi rw,relatime - vfat /dev/nvme0n1p1 rw
+27 22 8:1 / /run/media/system/My\040Games rw - btrfs /dev/sda1 rw
