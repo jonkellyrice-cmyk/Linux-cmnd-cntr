@@ -22,6 +22,8 @@ from lcc.core.registry import Category, Operation, Registry
 from lcc.operations._common import run_program
 from lcc.platform.profiles import PACKAGEKIT, Family, not_package_based_message, profile_for
 
+PROGRAM = "pkcon"  # for the self-test's "is it installed" check; runs below name it directly
+INSTALL_PACKAGE = "packagekit-tools"  # where Debian and Ubuntu ship it
 GET_UPDATES_ARGS = ("--plain", "--noninteractive", "get-updates")
 NOTHING_USEFUL = 5  # pkcon's exit code for "nothing useful was done", e.g. no updates
 

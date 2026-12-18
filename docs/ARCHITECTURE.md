@@ -19,6 +19,7 @@ lcc/backends/    exec (allowlisted programs), dbus (read-only client), procfs (/
                  systemd_control (Phase 4: five fixed systemd requests, authorised by Polkit)
 lcc/platform/    os-release and hardware detection; the Context passed to runners;
                  profiles (Phase 6: which family of Linux, and which system-update tool applies)
+lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --self-test)
 ```
 
 ## Rules the code enforces
@@ -133,6 +134,14 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
     services (PackageKit, `dnf-*`, `dnf5-*`, `apt-daily*`, unattended-upgrades, snapd, fwupd), AppArmor
     and `gdm3` are protected from Advanced Mode; Debian/Ubuntu's `ssh`, `ufw` (stop, disable) and
     `networking` get the same warnings as their Fedora counterparts.
+17. **The self-test only looks (Phase 7).** `lcc/selftest` runs every read-only operation through
+    `OperationService.run`, checks the system bus, Polkit and the allowlisted programs with the
+    read-only client and `available()`, and for each Low–High operation that has one calls
+    `OperationService.check_preview`: the preview and the target fingerprint (read twice), and nothing
+    else. `check_preview` refuses read-only and destructive operations and **never creates a
+    confirmation token**, so nothing it returns can be confirmed. Every operation that would change
+    something is run once with no token, to show the service refuses it. The report removes the home
+    folder, user name, computer name, MAC and IP addresses before it is shown, copied or saved.
 
 ## Privileged work
 

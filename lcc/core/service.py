@@ -129,6 +129,41 @@ class OperationService:
             self._pending[token] = _Pending(op.id, values, fingerprint, now, phrase)
         return result, token
 
+    def check_preview(self, op_id: str, params: Mapping[str, Any] | None = None) -> tuple[Result, str]:
+        """Phase 7 self-test: make a changing operation's read-only preview and fingerprint, to
+        see that they work on this computer, whatever this session allows. No confirmation
+        token is made, so nothing can be run from it. Low, moderate and high operations only;
+        never destructive. Returns the preview and a note about the fingerprint."""
+        try:
+            op = self.registry.get(op_id)
+        except RegistryError as exc:
+            raise OperationRefused(str(exc)) from None
+        if not RiskLevel.LOW <= op.risk <= MAX_ENABLED_RISK:
+            raise OperationRefused(f"“{op.title}” is not checked this way.")
+        if op.preview is None:
+            raise OperationRefused(f"“{op.title}” has no preview.")
+        try:
+            values = op.params.validate(params)
+        except ParamError as exc:
+            raise OperationRefused(str(exc)) from None
+        try:
+            result = self._call(op.preview, values, op.timeout_s + 2 if op.timeout_s < 60 else 62)
+        except concurrent.futures.TimeoutError:
+            return Result(Status.FAILED, "The preview could not be made in time."), "not read"
+        except Exception as exc:  # noqa: BLE001
+            return Result(Status.FAILED, "The preview could not be made.",
+                          technical=f"{type(exc).__name__}: {exc}"), "not read"
+        if not isinstance(result, Result):
+            return Result(Status.FAILED, "No preview."), "not read"
+        if op.fingerprint is None or result.status in (Status.FAILED, Status.UNSUPPORTED):
+            return result, "not needed" if op.fingerprint is None else "not read"
+        try:
+            first = self._call(op.fingerprint, values, 62)
+            second = self._call(op.fingerprint, values, 62)
+        except Exception as exc:  # noqa: BLE001 - includes timeouts
+            return result, f"could not be read ({type(exc).__name__})"
+        return result, "read, and the same twice" if first == second else "read, but changed between two reads"
+
     def phrase_for(self, token: str) -> str | None:
         """Phase 5: the text the person must type to confirm this preview (destructive only)."""
         with self._lock:
@@ -230,15 +265,16 @@ class OperationService:
         self.audit.record(receipt)
         return result, receipt
 
-    def options(self, op_id: str) -> tuple[dict[str, list[tuple[str, str]]], str]:
+    def options(self, op_id: str, for_check: bool = False) -> tuple[dict[str, list[tuple[str, str]]], str]:
         """The values the UI may offer for an operation's list parameters, and a message if
         they could not be read. Same lookup and risk check as run(); nothing is audited,
-        because reading a list changes nothing and runs no operation."""
+        because reading a list changes nothing and runs no operation. Phase 7: with
+        for_check, lists for operations up to the build ceiling can be read, for check_preview."""
         try:
             op = self.registry.get(op_id)
         except RegistryError as exc:
             raise OperationRefused(str(exc)) from None
-        if op.risk > self.max_risk:
+        if op.risk > (MAX_ENABLED_RISK if for_check else self.max_risk):
             raise OperationRefused(f"“{op.title}” is not allowed in this version of the app.")
         if op.choices is None:
             return {}, ""

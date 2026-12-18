@@ -4,9 +4,9 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
-from PySide6.QtGui import QKeySequence, QShortcut
-from PySide6.QtWidgets import (QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QScrollArea,
-                               QSplitter, QVBoxLayout, QWidget)
+from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+                               QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget)
 
 from lcc.core.model import Result, RiskLevel, Status
 from lcc.core.prefs import MemoryPrefsStore, PrefsStore
@@ -128,7 +128,6 @@ class MainWindow(QMainWindow):
         self.sidebar = QListWidget()
         self.sidebar.setAccessibleName("Categories")
         self.sidebar.setMaximumWidth(230)
-        from PySide6.QtGui import QIcon
         for name, icon in ([(_ALL, "view-list-details"), (_FAVOURITES, "starred"), (_RECENT, "document-open-recent")]
                            + [(c.value, _CATEGORY_ICONS[c]) for c in Category]):
             item = QListWidgetItem(QIcon.fromTheme(icon), name)
@@ -162,7 +161,19 @@ class MainWindow(QMainWindow):
             "QLabel { border-left: 6px solid rgb(218,54,51); background: rgba(218,54,51,30); padding: 6px; }")
         self.advanced_banner.setVisible(service.max_risk >= RiskLevel.HIGH)
         mlay.addWidget(self.advanced_banner)
-        mlay.addWidget(self.search)
+        # Phase 7: the one-button self-test, always visible beside the search box.
+        self.self_test_button = QPushButton("Self-Test")
+        self.self_test_button.setIcon(QIcon.fromTheme("system-run"))
+        self.self_test_button.setToolTip("Check that everything works and get a report to copy (Ctrl+T). "
+                                         "Changes nothing.")
+        self.self_test_button.setAccessibleName("Run the self-test")
+        self.self_test_button.clicked.connect(self.open_self_test)
+        QShortcut(QKeySequence("Ctrl+T"), self, activated=self.open_self_test)
+        self.self_test_dialog = None
+        top = QHBoxLayout()
+        top.addWidget(self.search, 1)
+        top.addWidget(self.self_test_button)
+        mlay.addLayout(top)
         mlay.addWidget(self.heading)
         mlay.addWidget(card_scroll, 1)
 
@@ -185,6 +196,22 @@ class MainWindow(QMainWindow):
         self.refresh_cards()
         # Gamepad input; started by the app (lcc.ui.app), not in tests.
         self.gamepad = GamepadNavigator(self)
+
+    # -- Phase 7: self-test ---------------------------------------------------
+
+    def open_self_test(self) -> None:
+        from lcc.ui.self_test import SelfTestDialog
+        if self.self_test_dialog is not None and self.self_test_dialog.isVisible():
+            self.self_test_dialog.raise_()
+            return
+        self.self_test_dialog = SelfTestDialog(self.registry, self.service, self._gamepad_probe, self, self.pool)
+        self.self_test_dialog.open()
+
+    def _gamepad_probe(self):
+        driver = self.gamepad.driver
+        if driver is None:
+            return False, 0, "the SDL3 library could not be loaded, or gamepad support was not started"
+        return True, len(getattr(driver.backend, "gamepads", {}) or {}), ""
 
     # -- catalogue ------------------------------------------------------------
 

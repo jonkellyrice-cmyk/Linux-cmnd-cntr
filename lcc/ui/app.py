@@ -28,6 +28,8 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     parser.add_argument("--advanced", action="store_true",
                         help="Advanced Mode: also allow high-risk administration (starting, stopping and "
                              "changing system services) for this session; includes maintenance")
+    parser.add_argument("--self-test", action="store_true",
+                        help="run the read-only self-test without a window, print the report and save it")
     return parser.parse_known_args(argv)
 
 
@@ -42,6 +44,9 @@ def session_ceiling(args: argparse.Namespace) -> RiskLevel:
 def main(argv: list[str] | None = None) -> int:
     argv = list(argv if argv is not None else sys.argv)
     args, qt_argv = parse_args(argv[1:])
+    if args.self_test:  # Phase 7: no window, read-only
+        from lcc.selftest.cli import main as self_test
+        return self_test()
     app = QApplication(argv[:1] + qt_argv)
     app.setApplicationName(APP_TITLE)
     app.setApplicationVersion(__version__)
