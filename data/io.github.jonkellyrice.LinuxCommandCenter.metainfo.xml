@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.jonkellyrice.LinuxCommandCenter</id>
+  <name>Linux Command Center</name>
+  <summary>See what your computer is doing and manage it without a terminal</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <description>
+    <p>
+      A point-and-click command center for Linux. Each task is a named button with a plain-English
+      explanation and a clear safety label, and results are shown as readable tables instead of
+      terminal output.
+    </p>
+    <p>This version is read-only: it shows information and never changes your system.</p>
+  </description>
+  <launchable type="desktop-id">io.github.jonkellyrice.LinuxCommandCenter.desktop</launchable>
+  <url type="homepage">https://github.com/jonkellyrice-cmyk/Linux-cmnd-cntr</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-18">
+      <description><p>First read-only release (Phase 1). Not published.</p></description>
+    </release>
+  </releases>
+</component>

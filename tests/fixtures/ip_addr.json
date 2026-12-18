@@ -1,0 +1,4 @@
+[{"ifindex":1,"ifname":"lo","flags":["LOOPBACK","UP","LOWER_UP"],"mtu":65536,"operstate":"UNKNOWN","link_type":"loopback","address":"00:00:00:00:00:00","addr_info":[{"family":"inet","local":"127.0.0.1","prefixlen":8}]},
+ {"ifindex":2,"ifname":"enp5s0","flags":["NO-CARRIER","BROADCAST","MULTICAST","UP"],"mtu":1500,"operstate":"DOWN","link_type":"ether","address":"a8:a1:59:00:11:22","addr_info":[]},
+ {"ifindex":3,"ifname":"wlp4s0","flags":["BROADCAST","MULTICAST","UP","LOWER_UP"],"mtu":1500,"operstate":"UP","link_type":"ether","address":"3c:21:9c:33:44:55","addr_info":[{"family":"inet","local":"192.168.1.42","prefixlen":24,"dynamic":true},{"family":"inet6","local":"fe80::1c2:3d4","prefixlen":64}]},
+ {"ifindex":4,"ifname":"docker0","flags":["NO-CARRIER","UP"],"mtu":1500,"operstate":"DOWN","link_type":"ether","address":"02:42:aa:bb:cc:dd","addr_info":[{"family":"inet","local":"172.17.0.1","prefixlen":16}]}]

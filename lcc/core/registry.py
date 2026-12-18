@@ -1,0 +1,105 @@
+"""The operation registry: the only list of things the application can do.
+
+Operations are Python objects defined in trusted code (lcc/operations). There
+is no way to add or change one from configuration files.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from enum import Enum
+from typing import Any, Callable, Mapping
+
+from lcc.core.model import Effect, Result, RiskLevel
+from lcc.core.params import NO_PARAMS, ParamSchema
+
+
+class Category(Enum):
+    STORAGE = "Storage"
+    HARDWARE = "Hardware"
+    GRAPHICS = "Graphics"
+    PROCESSES = "Processes"
+    NETWORK = "Network"
+    SOFTWARE = "Software"
+    SYSTEM = "System"
+
+
+class Reversibility(Enum):
+    NOT_APPLICABLE = "Nothing is changed"
+    NONE = "Cannot be undone"
+    UNDO = "Can be undone"
+    ROLLBACK = "A rollback is available"
+
+
+# A runner receives validated parameters and a context object (backends,
+# platform facts) and returns a structured Result.
+Runner = Callable[[Mapping[str, Any], Any], Result]
+
+_ID_PATTERN = re.compile(r"[a-z]+(\.[a-z0-9_]+)+")
+
+
+@dataclass(frozen=True)
+class Operation:
+    id: str
+    title: str
+    category: Category
+    summary: str
+    risk: RiskLevel
+    effects: tuple[Effect, ...]
+    run: Runner
+    params: ParamSchema = NO_PARAMS
+    timeout_s: int = 20
+    reversible: Reversibility = Reversibility.NOT_APPLICABLE
+    # Plain description of the mechanism, shown under "Technical details".
+    technical: str = ""
+    preview: Callable[[Mapping[str, Any], Any], Result] | None = None
+    keywords: tuple[str, ...] = field(default_factory=tuple)
+
+
+class RegistryError(Exception):
+    pass
+
+
+class Registry:
+    def __init__(self) -> None:
+        self._ops: dict[str, Operation] = {}
+
+    def register(self, op: Operation) -> Operation:
+        if not _ID_PATTERN.fullmatch(op.id):
+            raise RegistryError(f"bad operation id {op.id!r}")
+        if op.id in self._ops:
+            raise RegistryError(f"duplicate operation id {op.id!r}")
+        if not op.title or not op.summary:
+            raise RegistryError(f"{op.id}: title and summary are required")
+        if not isinstance(op.risk, RiskLevel):
+            raise RegistryError(f"{op.id}: risk must be a RiskLevel")
+        if op.risk >= RiskLevel.MODERATE and op.preview is None:
+            raise RegistryError(f"{op.id}: moderate-risk and higher operations need a preview")
+        if op.risk == RiskLevel.READ_ONLY and op.reversible is not Reversibility.NOT_APPLICABLE:
+            raise RegistryError(f"{op.id}: read-only operations change nothing")
+        if op.timeout_s <= 0 or op.timeout_s > 600:
+            raise RegistryError(f"{op.id}: timeout out of range")
+        self._ops[op.id] = op
+        return op
+
+    def get(self, op_id: str) -> Operation:
+        try:
+            return self._ops[op_id]
+        except KeyError:
+            raise RegistryError(f"unknown operation {op_id!r}") from None
+
+    def all(self) -> list[Operation]:
+        return list(self._ops.values())
+
+    def by_category(self, category: Category) -> list[Operation]:
+        return [op for op in self._ops.values() if op.category is category]
+
+    def search(self, text: str) -> list[Operation]:
+        words = text.lower().split()
+        if not words:
+            return self.all()
+
+        def haystack(op: Operation) -> str:
+            return " ".join((op.title, op.summary, op.category.value, *op.keywords)).lower()
+
+        return [op for op in self._ops.values() if all(w in haystack(op) for w in words)]

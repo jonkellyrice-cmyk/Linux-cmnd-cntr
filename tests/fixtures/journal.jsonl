@@ -1,0 +1,3 @@
+{"__REALTIME_TIMESTAMP":"1766050000000000","PRIORITY":"4","SYSLOG_IDENTIFIER":"kernel","MESSAGE":"ACPI Warning: SystemIO range conflicts with OpRegion"}
+{"__REALTIME_TIMESTAMP":"1766050010000000","PRIORITY":"3","_COMM":"bluetoothd","MESSAGE":[66,97,100,32,255,98,121,116,101]}
+{"__REALTIME_TIMESTAMP":"1766050020000000","PRIORITY":"4","SYSLOG_IDENTIFIER":"kwin_wayland","MESSAGE":"kwin_wayland_drm: Failed to create framebuffer"}

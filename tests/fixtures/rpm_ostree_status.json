@@ -1,0 +1,5 @@
+{"deployments":[
+ {"id":"default-abc.1","osname":"default","container-image-reference":"ostree-image-signed:docker://ghcr.io/ublue-os/bazzite-nvidia:stable","version":"42.20261215","timestamp":1765800000,"booted":false,"staged":true,"pinned":false,"checksum":"aaa"},
+ {"id":"default-def.0","osname":"default","container-image-reference":"ostree-image-signed:docker://ghcr.io/ublue-os/bazzite-nvidia:stable","version":"42.20261208","timestamp":1765195200,"booted":true,"staged":false,"pinned":false,"requested-packages":["htop"],"checksum":"bbb"},
+ {"id":"default-ghi.0","osname":"default","container-image-reference":"ostree-image-signed:docker://ghcr.io/ublue-os/bazzite-nvidia:stable","version":"42.20261201","timestamp":1764590400,"booted":false,"staged":false,"pinned":true,"checksum":"ccc"}
+],"transaction":null,"cached-update":null,"update-driver":null}

@@ -1,0 +1,72 @@
+import unittest
+
+from lcc.core.model import Effect, Result, RiskLevel, Status
+from lcc.core.registry import Category, Operation, Registry, RegistryError, Reversibility
+from lcc.operations import build_registry
+
+
+def _op(**kw):
+    base = dict(id="test.op", title="T", category=Category.SYSTEM, summary="S", risk=RiskLevel.READ_ONLY,
+                effects=(Effect.READS_SYSTEM_STATE,), run=lambda p, c: Result(Status.OK, "ok"))
+    base.update(kw)
+    return Operation(**base)
+
+
+class RegistryRules(unittest.TestCase):
+    def test_rejects_duplicate_ids(self):
+        reg = Registry()
+        reg.register(_op())
+        with self.assertRaises(RegistryError):
+            reg.register(_op())
+
+    def test_rejects_bad_ids(self):
+        for bad in ("", "noDot", "Upper.case", "a.b c", "a..b", "../x"):
+            with self.subTest(bad=bad), self.assertRaises(RegistryError):
+                Registry().register(_op(id=bad))
+
+    def test_moderate_and_above_require_preview(self):
+        for level in (RiskLevel.MODERATE, RiskLevel.HIGH, RiskLevel.DESTRUCTIVE):
+            with self.subTest(level=level), self.assertRaises(RegistryError):
+                Registry().register(_op(risk=level, reversible=Reversibility.NONE))
+
+    def test_read_only_cannot_claim_reversibility(self):
+        with self.assertRaises(RegistryError):
+            Registry().register(_op(reversible=Reversibility.UNDO))
+
+    def test_unknown_lookup(self):
+        with self.assertRaises(RegistryError):
+            Registry().get("nope.nope")
+
+
+class BuiltInCatalogue(unittest.TestCase):
+    def setUp(self):
+        self.reg = build_registry()
+
+    def test_phase1_catalogue_is_complete(self):
+        self.assertEqual(len(self.reg.all()), 23)
+
+    def test_every_builtin_operation_is_read_only(self):
+        for op in self.reg.all():
+            with self.subTest(op=op.id):
+                self.assertIs(op.risk, RiskLevel.READ_ONLY)
+                self.assertIs(op.reversible, Reversibility.NOT_APPLICABLE)
+
+    def test_every_operation_explains_itself(self):
+        for op in self.reg.all():
+            with self.subTest(op=op.id):
+                self.assertGreater(len(op.summary), 30)
+                self.assertTrue(op.effects)
+                self.assertTrue(op.technical)
+
+    def test_internet_contact_is_declared(self):
+        op = self.reg.get("software.updates_available")
+        self.assertIn(Effect.CONTACTS_INTERNET, op.effects)
+
+    def test_search(self):
+        ids = {op.id for op in self.reg.search("nvidia")}
+        self.assertIn("gpu.nvidia_status", ids)
+        self.assertEqual(self.reg.search("zzzz-nothing"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,26 @@
+{
+   "blockdevices": [
+      {"name":"zram0", "path":"/dev/zram0", "type":"disk", "size":8589934592, "model":null, "serial":null, "tran":null, "rm":false, "fstype":null, "label":null, "mountpoints":["[SWAP]"]},
+      {"name":"sda", "path":"/dev/sda", "type":"disk", "size":2000398934016, "model":"Samsung SSD 870 EVO 2TB", "serial":"S6PNNX0T123456A", "tran":"sata", "rm":false, "fstype":null, "label":null, "mountpoints":[null],
+         "children": [
+            {"name":"sda1", "path":"/dev/sda1", "type":"part", "size":2000397795328, "model":null, "serial":null, "tran":null, "rm":false, "fstype":"btrfs", "label":"Games", "mountpoints":["/run/media/system/Games"]}
+         ]
+      },
+      {"name":"sdb", "path":"/dev/sdb", "type":"disk", "size":31004295168, "model":"Ultra Fit", "serial":"4C530001", "tran":"usb", "rm":true, "fstype":null, "label":null, "mountpoints":[null],
+         "children": [
+            {"name":"sdb1", "path":"/dev/sdb1", "type":"part", "size":31003246592, "model":null, "serial":null, "tran":null, "rm":true, "fstype":"exfat", "label":"USB", "mountpoints":[null]}
+         ]
+      },
+      {"name":"nvme0n1", "path":"/dev/nvme0n1", "type":"disk", "size":1000204886016, "model":"Samsung SSD 980 PRO 1TB", "serial":"S5GXNF0R654321B", "tran":"nvme", "rm":false, "fstype":null, "label":null, "mountpoints":[null],
+         "children": [
+            {"name":"nvme0n1p1", "path":"/dev/nvme0n1p1", "type":"part", "size":629145600, "model":null, "serial":null, "tran":"nvme", "rm":false, "fstype":"vfat", "label":null, "mountpoints":["/boot/efi"]},
+            {"name":"nvme0n1p2", "path":"/dev/nvme0n1p2", "type":"part", "size":1073741824, "model":null, "serial":null, "tran":"nvme", "rm":false, "fstype":"ext4", "label":null, "mountpoints":["/boot"]},
+            {"name":"nvme0n1p3", "path":"/dev/nvme0n1p3", "type":"part", "size":998500958208, "model":null, "serial":null, "tran":"nvme", "rm":false, "fstype":"crypto_LUKS", "label":null, "mountpoints":[null],
+               "children": [
+                  {"name":"luks-0a1b", "path":"/dev/mapper/luks-0a1b", "type":"crypt", "size":998484180992, "model":null, "serial":null, "tran":null, "rm":false, "fstype":"btrfs", "label":"fedora", "mountpoints":["/var/home", "/var", "/sysroot/ostree/deploy/default/var", "/sysroot", "/etc"]}
+               ]
+            }
+         ]
+      }
+   ]
+}
