@@ -45,6 +45,7 @@ class Effect(Enum):
     CHANGES_SYSTEM = "Changes the operating system (takes effect after a restart)"
     DELETES_CACHE = "Deletes cached files that are downloaded again when needed"
     CHANGES_SERVICES = "Starts, stops or changes a background service of the system"
+    ERASES_DATA = "Permanently erases or overwrites data"
 
 
 class Status(Enum):

@@ -67,6 +67,9 @@ class Operation:
     fingerprint: Callable[[Mapping[str, Any], Any], str] | None = None
     # Phase 3: how to undo or recover, in plain words, for the receipt.
     undo_hint: str = ""
+    # Phase 5 (destructive only): the exact text the person must type to confirm, taken from
+    # the target at preview time (e.g. a disk's name and size), read-only.
+    confirm_phrase: Callable[[Mapping[str, Any], Any], str] | None = None
 
 
 class RegistryError(Exception):
@@ -92,6 +95,10 @@ class Registry:
             raise RegistryError(f"{op.id}: read-only operations change nothing")
         if op.risk >= RiskLevel.HIGH and (op.fingerprint is None or not op.undo_hint):
             raise RegistryError(f"{op.id}: high-risk operations need a fingerprint and an undo hint")
+        if op.risk >= RiskLevel.DESTRUCTIVE and op.confirm_phrase is None:
+            raise RegistryError(f"{op.id}: destructive operations need a typed confirmation phrase")
+        if op.risk < RiskLevel.DESTRUCTIVE and op.confirm_phrase is not None:
+            raise RegistryError(f"{op.id}: a typed confirmation is only for destructive operations")
         if op.risk >= RiskLevel.LOW and op.reversible is Reversibility.NOT_APPLICABLE:
             raise RegistryError(f"{op.id}: an operation that changes something must say whether it can be undone")
         if op.timeout_s <= 0 or op.timeout_s > 3600:

@@ -7,11 +7,13 @@ summaries. The commands used are available under **Technical details**, but you 
 
 The first target is **Bazzite (KDE Plasma, NVIDIA)**; other distributions come later.
 
-> **Status: Phase 4, read-only by default.** Started normally, this version only *looks* at your
+> **Status: Phase 5 (framework only), read-only by default.** Started normally, this version only *looks* at your
 > computer. Maintenance (apps, system update and rollback) needs `--enable-maintenance`; managing
 > system services needs Advanced Mode (`--advanced`). Every change is previewed and confirmed first,
 > and the system asks for permission itself. Phases 3 and 4 have **not yet been tested on a real
 > system or a Bazzite VM**: do not use these switches outside a test VM until that test has passed.
+> Phase 5 added the safeguards for destructive operations but **no destructive operation**: there is
+> none in the app, and none can be turned on without a reviewed code change. See `docs/ROADMAP.md`.
 
 ## What it can show
 
@@ -100,6 +102,20 @@ Limits that cannot be switched off:
   allowed but the preview shows a stronger warning first.
 - No masking, no user services, no reboot or power actions, nothing that acts on many services.
 - Destructive operations (risk level 4) do not exist and are refused.
+
+## Destructive operations (Phase 5: safeguards only)
+
+None exist, and no switch turns them on. Phase 5 built what one would have to pass, so that each can
+later be added and approved on its own, after testing on throwaway loop devices in a VM:
+
+- the owner's approval, written in the code for that one operation (the list ships empty);
+- a preview less than 2 minutes old;
+- typing an exact phrase taken from the target (for example a disk's name and size);
+- a check that the target has not changed, before and after the password prompt;
+- a fresh administrator password every time, never remembered, through the app's own Polkit action.
+  Its policy file is not installed yet, so even an approved operation would be refused.
+
+With a gamepad alone, a destructive confirmation can only be cancelled: the phrase must be typed.
 
 Starting a service at startup takes effect at the next startup; the app does not reload systemd.
 

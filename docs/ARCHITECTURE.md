@@ -87,6 +87,35 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
     `greenboot*`, `ublue-update*`). If systemd gives no answer in time, the result says the outcome
     is unknown and shows the service's state, never "failed". `systemctl` stays off the program allowlist: it can also reboot, isolate, mask
     and more. (`tests/security/test_privilege_and_bypass.py`)
+15. **Destructive operations: framework only (Phase 5).** A destructive (level 4) operation must
+    also have a typed-confirmation phrase (`confirm_phrase`), made read-only from the target at
+    preview time (for example a disk's name and size). No other level may have one. It runs only if
+    **all** of these hold, checked by `OperationService`, and every refusal is audited:
+    - its ID is in `DESTRUCTIVE_APPROVED` in `lcc/core/service.py`, a constant in code that ships
+      **empty**. A session may have a destructive ceiling only while that list is not empty, and no
+      app switch asks for one, so today nothing destructive can run at all. Each entry is the owner's
+      approval of one operation, given in a reviewed change after that operation was tested on loop
+      devices in a VM;
+    - the session's ceiling is Destructive;
+    - it was previewed less than **2 minutes** ago, with the same parameters (single-use token),
+      checked when Confirm is pressed and again after the password prompt;
+    - the person typed the phrase **exactly** (no trimming, same case); a wrong phrase spends the token;
+    - the target's fingerprint is unchanged, checked before the password prompt **and again after
+      it**, because the prompt can stay open for minutes;
+    - a fresh administrator password was given just now: `lcc/backends/polkit_gate.py` asks Polkit to
+      authorize this process for the app's own action `…confirm-destructive`, whose policy
+      (`data/io.github.jonkellyrice.LinuxCommandCenter.policy`) is `auth_admin`, never `auth_admin_keep`.
+      Without that policy installed, or with no bus, a cancelled prompt, or any error, the answer is no.
+      If no answer comes in 5 minutes, the app cancels that prompt and the answer is no. The
+      phrase must be printable ASCII, so what is shown is exactly what must be typed.
+
+    **What the fresh-password check is not:** the app asks Polkit about itself and then decides, so it
+    proves a person deliberately authenticated; it is not the security boundary. The boundary stays the
+    system service that does the work (for example UDisks2), which checks Polkit itself and may accept
+    a permission it still remembers. The confirmation dialog adds a text box and keeps **Confirm** off
+    until the phrase matches; a gamepad cannot type, so with a gamepad alone a destructive operation can
+    only be cancelled. (`tests/core/test_destructive.py`, `tests/backends/test_polkit_gate.py`,
+    `tests/ui/test_destructive_ui.py`, `tests/security/test_privilege_and_bypass.py`)
 
 ## Privileged work
 
@@ -141,6 +170,10 @@ the pad is used for that dialog only: the D-pad moves between
 dialog opens, and a button held when it opens must be released before it counts.
 
 ## Open decisions
+
+- **Phase 5 policy file.** `data/io.github.jonkellyrice.LinuxCommandCenter.policy` must be installed
+  to `/usr/share/polkit-1/actions/` before any destructive operation could run. Nothing installs it
+  yet (it depends on R1); until it is installed, destructive operations are refused even if approved.
 
 - **R1 – Distribution.** Flatpak gives a fully graphical install and updates. But its sandbox
   hides host processes and `nvidia-smi`, and `/run/udev` (needed by `lsblk`). Decide at the end of

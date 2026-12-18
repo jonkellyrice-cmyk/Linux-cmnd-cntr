@@ -72,6 +72,51 @@ class NoEscalationPaths(unittest.TestCase):
         self.assertEqual(importers, {"lcc/operations/advanced.py", "lcc/platform/detect.py"})
 
 
+    # Phase 5: the fresh-password gate is built only by the platform context; the service asks
+    # it through the context and nothing else talks to it.
+    def test_only_the_context_builds_the_fresh_password_gate(self):
+        importers = {name for name, tree in _sources() for n in ast.walk(tree)
+                     if isinstance(n, (ast.Import, ast.ImportFrom))
+                     and "polkit_gate" in (getattr(n, "module", None) or "") + " ".join(a.name for a in n.names)}
+        self.assertEqual(importers, {"lcc/platform/detect.py"})
+
+
+class DestructiveStaysOff(unittest.TestCase):
+    """Phase 5 ships the framework only. These fail the moment anyone turns something on,
+    so that change cannot slip into a pull request unnoticed."""
+
+    def test_approved_list_is_an_empty_literal_in_the_source(self):
+        tree = ast.parse((LCC / "core" / "service.py").read_text())
+        values = [n.value for n in ast.walk(tree) if isinstance(n, ast.AnnAssign)
+                  and getattr(n.target, "id", "") == "DESTRUCTIVE_APPROVED"]
+        self.assertEqual(len(values), 1)
+        self.assertEqual(ast.dump(values[0]), ast.dump(ast.parse("frozenset()", mode="eval").body))
+        assigned = [n for n in ast.walk(tree) if isinstance(n, (ast.Assign, ast.AugAssign))
+                    and "DESTRUCTIVE_APPROVED" in ast.dump(n)]
+        self.assertEqual(assigned, [])
+
+    def test_no_destructive_operation_in_the_catalogue(self):
+        self.assertFalse([op.id for op in build_registry().all()
+                          if op.risk >= RiskLevel.DESTRUCTIVE or op.confirm_phrase is not None])
+
+    def test_no_app_switch_reaches_destructive(self):
+        from lcc.ui.app import parse_args, session_ceiling
+        for argv in ([], ["--enable-maintenance"], ["--advanced"], ["--advanced", "--enable-maintenance"],
+                     ["--destructive"], ["--max-risk=4"]):
+            with self.subTest(argv=argv):
+                args, _rest = parse_args(argv)
+                self.assertLessEqual(session_ceiling(args), RiskLevel.HIGH)
+
+    def test_the_policy_never_remembers_the_password(self):
+        import xml.etree.ElementTree as ET
+        root = ET.parse(LCC.parent / "data" / "io.github.jonkellyrice.LinuxCommandCenter.policy").getroot()
+        actions = root.findall("action")
+        self.assertEqual([a.get("id") for a in actions],
+                         ["io.github.jonkellyrice.LinuxCommandCenter.confirm-destructive"])
+        defaults = {child.tag: child.text for child in actions[0].find("defaults")}
+        self.assertEqual(defaults, {"allow_any": "no", "allow_inactive": "no", "allow_active": "auth_admin"})
+
+
 class SystemdControlIsNarrow(unittest.TestCase):
     def test_only_five_fixed_requests(self):
         seen = {a: sc.build_request(a, "cups.service") for a in ("start", "stop", "restart", "enable", "disable")}
@@ -267,7 +312,8 @@ class PolicyBypass(unittest.TestCase):
         reg.register(Operation("t.wipe", "Wipe", Category.ADVANCED, "s", RiskLevel.DESTRUCTIVE,
                                (Effect.CHANGES_SERVICES,), lambda p, c: ran.append(1) or Result(Status.OK, "x"),
                                reversible=Reversibility.NONE, preview=lambda p, c: Result(Status.OK, "p"),
-                               fingerprint=lambda p, c: "f", undo_hint="none"))
+                               fingerprint=lambda p, c: "f", undo_hint="none",
+                               confirm_phrase=lambda p, c: "wipe"))
         with self.assertRaises(ValueError):
             OperationService(reg, None, NullAuditLog(), max_risk=RiskLevel.DESTRUCTIVE)
         svc = OperationService(reg, None, NullAuditLog(), max_risk=RiskLevel.HIGH)

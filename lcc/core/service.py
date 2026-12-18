@@ -34,6 +34,25 @@ MAX_ENABLED_RISK = RiskLevel.HIGH
 CONFIRM_AT = RiskLevel.MODERATE
 CONFIRMATION_TTL_S = 600
 
+# Phase 5: the destructive-operation framework. DESTRUCTIVE is above MAX_ENABLED_RISK and stays
+# refused unless an operation's ID is in this list. Each entry is the owner's approval of one
+# operation, given in a reviewed change after that operation was tested on loop devices in a VM.
+# It is a constant in code, never a setting. It ships EMPTY: no destructive operation is on.
+DESTRUCTIVE_APPROVED: frozenset[str] = frozenset()
+DESTRUCTIVE_TTL_S = 120  # the person confirms what they just saw, not something from earlier
+PHRASE_MAX = 200
+
+
+def phrase_is_typeable(phrase: object) -> bool:
+    """A confirmation phrase must look on screen exactly like what is typed: printable ASCII
+    and plain spaces only, not blank, at most PHRASE_MAX characters. Pure."""
+    return (isinstance(phrase, str) and bool(phrase.strip()) and len(phrase) <= PHRASE_MAX
+            and all(" " <= ch <= "~" for ch in phrase))
+
+
+def destructive_allowed() -> bool:
+    return bool(DESTRUCTIVE_APPROVED)
+
 
 @dataclass(frozen=True)
 class _Pending:
@@ -41,6 +60,7 @@ class _Pending:
     params: dict
     fingerprint: str | None
     created: float
+    phrase: str | None = None  # Phase 5: what the person must type, for destructive operations
 
 
 class OperationRefused(Exception):
@@ -50,7 +70,8 @@ class OperationRefused(Exception):
 class OperationService:
     def __init__(self, registry: Registry, context: Any, audit: AuditLog | None = None,
                  max_risk: RiskLevel = RiskLevel.READ_ONLY) -> None:
-        if not isinstance(max_risk, RiskLevel) or max_risk > MAX_ENABLED_RISK:
+        destructive_ok = max_risk is RiskLevel.DESTRUCTIVE and destructive_allowed()
+        if not isinstance(max_risk, RiskLevel) or (max_risk > MAX_ENABLED_RISK and not destructive_ok):
             raise ValueError("risk ceiling above what this build allows")
         self.registry = registry
         self.context = context
@@ -80,6 +101,8 @@ class OperationService:
             raise OperationRefused(str(exc)) from None
         if op.risk > self.max_risk:
             raise OperationRefused(f"“{op.title}” is not allowed in this session.")
+        if op.risk >= RiskLevel.DESTRUCTIVE and op.id not in DESTRUCTIVE_APPROVED:
+            raise OperationRefused(f"“{op.title}” has not been approved.")
         if op.preview is None:
             raise OperationRefused(f"“{op.title}” has no preview.")
         try:
@@ -89,6 +112,7 @@ class OperationService:
         try:
             result = self._call(op.preview, values, op.timeout_s + 2 if op.timeout_s < 60 else 62)
             fingerprint = self._call(op.fingerprint, values, 62) if op.fingerprint else None
+            phrase = self._call(op.confirm_phrase, values, 62) if op.confirm_phrase else None
         except concurrent.futures.TimeoutError:
             return Result(Status.FAILED, "The preview could not be made in time."), ""
         except Exception as exc:  # noqa: BLE001
@@ -96,12 +120,20 @@ class OperationService:
                           technical=f"{type(exc).__name__}: {exc}"), ""
         if not isinstance(result, Result) or result.status in (Status.FAILED, Status.UNSUPPORTED):
             return (result if isinstance(result, Result) else Result(Status.FAILED, "No preview.")), ""
+        if op.confirm_phrase is not None and not phrase_is_typeable(phrase):
+            return Result(Status.FAILED, "No confirmation text could be made for this target."), ""
         token = secrets.token_urlsafe(16)
         with self._lock:
             now = time.time()
             self._pending = {k: p for k, p in self._pending.items() if now - p.created < CONFIRMATION_TTL_S}
-            self._pending[token] = _Pending(op.id, values, fingerprint, now)
+            self._pending[token] = _Pending(op.id, values, fingerprint, now, phrase)
         return result, token
+
+    def phrase_for(self, token: str) -> str | None:
+        """Phase 5: the text the person must type to confirm this preview (destructive only)."""
+        with self._lock:
+            pending = self._pending.get(token)
+        return pending.phrase if pending else None
 
     def _receipt_section(self, op, started: float, result: Result) -> KeyValue:
         fmt = "%Y-%m-%d %H:%M:%S"
@@ -114,7 +146,7 @@ class OperationService:
         ))
 
     def run(self, op_id: str, params: Mapping[str, Any] | None = None,
-            confirmation: str | None = None) -> tuple[Result, Receipt]:
+            confirmation: str | None = None, typed: str | None = None) -> tuple[Result, Receipt]:
         started = time.time()
         try:
             op = self.registry.get(op_id)
@@ -129,6 +161,8 @@ class OperationService:
         if op.risk > self.max_risk:
             refuse(f"“{op.title}” is a {op.risk.label.lower()} operation, "
                    "which this version of the app does not allow.")
+        if op.risk >= RiskLevel.DESTRUCTIVE and op.id not in DESTRUCTIVE_APPROVED:
+            refuse(f"“{op.title}” has not been approved.")
         try:
             values = op.params.validate(params)
         except ParamError as exc:
@@ -141,15 +175,35 @@ class OperationService:
                 refuse(f"“{op.title}” needs to be previewed and confirmed first.")
             if pending.op_id != op.id or pending.params != values:
                 refuse("The confirmation was for something else. Preview it again.")
-            if time.time() - pending.created >= CONFIRMATION_TTL_S:
-                refuse("The preview is more than 10 minutes old. Preview it again.")
-            if op.fingerprint is not None:
+            ttl = DESTRUCTIVE_TTL_S if op.risk >= RiskLevel.DESTRUCTIVE else CONFIRMATION_TTL_S
+            if time.time() - pending.created >= ttl:
+                refuse(f"The preview is more than {ttl // 60} minutes old. Preview it again.")
+            if op.risk >= RiskLevel.DESTRUCTIVE:
+                if op.fingerprint is None or pending.fingerprint is None:
+                    refuse("This operation cannot check its target, so it will not run.")
+                if not pending.phrase or typed != pending.phrase:
+                    refuse("The confirmation text did not match, so nothing was done. Preview it again.")
+            def target_unchanged() -> bool:
                 try:
-                    now = self._call(op.fingerprint, values, 62)
+                    return self._call(op.fingerprint, values, 62) == pending.fingerprint
                 except Exception:  # noqa: BLE001
-                    now = None
-                if now is None or now != pending.fingerprint:
-                    refuse("Something changed since the preview, so nothing was done. Preview it again.")
+                    return False
+
+            if op.fingerprint is not None and not target_unchanged():
+                refuse("Something changed since the preview, so nothing was done. Preview it again.")
+            if op.risk >= RiskLevel.DESTRUCTIVE:
+                gate = getattr(self.context, "fresh_auth", None)
+                try:
+                    ok, why = gate.authorize(op.title) if gate is not None else (False, "no permission check")
+                except Exception as exc:  # noqa: BLE001 - fail closed
+                    ok, why = False, f"{type(exc).__name__}: {exc}"
+                if ok is not True:
+                    refuse(f"The administrator password was not confirmed ({why}), so nothing was done.")
+                # The password prompt can stay open for minutes: check the time and the target once more.
+                if time.time() - pending.created >= ttl:
+                    refuse(f"The preview is more than {ttl // 60} minutes old. Preview it again.")
+                if not target_unchanged():
+                    refuse("Something changed while waiting for the password, so nothing was done.")
 
         future = self._pool.submit(op.run, values, self.context)
         try:
@@ -170,7 +224,9 @@ class OperationService:
             result = Result(result.status, result.summary, result.sections + (self._receipt_section(op, started, result),),
                             result.technical, result.raw_output)
         receipt = Receipt(op.id, values, op.risk, started, time.time(), result.status, result.summary,
-                          extra={"confirmed": True} if op.risk >= CONFIRM_AT else {})
+                          extra=({"confirmed": True, "typed_confirmation": True, "fresh_authentication": True}
+                                 if op.risk >= RiskLevel.DESTRUCTIVE else
+                                 {"confirmed": True} if op.risk >= CONFIRM_AT else {}))
         self.audit.record(receipt)
         return result, receipt
 

@@ -235,6 +235,8 @@ All Level 0. All produce structured results.
 
 ## 7. Phased roadmap
 
+(As approved in Phase 0. Current status, and Phase 7 added later by the owner, are in `docs/ROADMAP.md`.)
+
 | Phase | Deliverable | Exit criteria |
 |---|---|---|
 | **0** (this) | Intake, architecture, approval | Owner approves |

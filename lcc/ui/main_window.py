@@ -40,16 +40,18 @@ class _Job(QRunnable):
     """Runs one operation through the service on a worker thread."""
 
     def __init__(self, service: OperationService, op_id: str, params: dict | None = None,
-                 confirmation: str | None = None) -> None:
+                 confirmation: str | None = None, typed: str | None = None) -> None:
         super().__init__()
         self.service, self.op_id, self.params = service, op_id, params or {}
         self.confirmation = confirmation
+        self.typed = typed
         self.signals = _Signals()
 
     def run(self) -> None:
         start = time.monotonic()
         try:
-            result, _receipt = self.service.run(self.op_id, self.params, confirmation=self.confirmation)
+            result, _receipt = self.service.run(self.op_id, self.params, confirmation=self.confirmation,
+                                             typed=self.typed)
         except OperationRefused as exc:
             result = Result(Status.FAILED, f"Not allowed: {exc}")
         except Exception as exc:  # noqa: BLE001 - never crash the UI
@@ -262,11 +264,12 @@ class MainWindow(QMainWindow):
         if op_id in self.cards:
             self.cards[op_id].set_running(on)
 
-    def _start_run(self, op_id: str, params: dict, confirmation: str | None = None) -> None:
+    def _start_run(self, op_id: str, params: dict, confirmation: str | None = None,
+                   typed: str | None = None) -> None:
         op = self.registry.get(op_id)
         note = "This can take several minutes. You can keep using the app." if op.risk >= RiskLevel.LOW else ""
         self.result_view.show_running(op.title, note)
-        job = _Job(self.service, op_id, params, confirmation)
+        job = _Job(self.service, op_id, params, confirmation, typed)
         job.signals.finished.connect(self._finished)
         self.pool.start(job)
 
@@ -279,13 +282,14 @@ class MainWindow(QMainWindow):
                 result.status, f"Nothing was done. {result.summary}", result.sections,
                 result.technical, result.raw_output))
             return
-        dialog = self.confirm_dialog = ConfirmDialog(op, result, self)
+        dialog = self.confirm_dialog = ConfirmDialog(op, result, self, phrase=self.service.phrase_for(token))
 
         def done(code: int) -> None:
+            typed = dialog.typed_text()
             self.confirm_dialog = None
             dialog.deleteLater()
             if code == ConfirmDialog.Accepted:
-                self._start_run(op_id, params, token)
+                self._start_run(op_id, params, token, typed)
             else:
                 self._set_running(op_id, False)
                 self.result_view.show_result(op.title, Result(Status.OK, "Cancelled. Nothing was changed."))
