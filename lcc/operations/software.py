@@ -40,10 +40,22 @@ def parse_flatpak_updates(text: str) -> list[tuple[str, ...]]:
     return [(n or a, a, v or "—") for n, a, v in _tsv(text, 3)]
 
 
-def build_updates(os_info: Result | None, flatpak_rows: list[tuple[str, ...]] | None, flatpak_error: str | None) -> Result:
+def build_updates(os_info: Result | None, flatpak_rows: list[tuple[str, ...]] | None, flatpak_error: str | None,
+                  packages: Result | None = None) -> Result:
     sections = []
     pending = 0
     unknown = False
+    # Phase 6: on package-based systems, the PackageKit check stands in for the image check.
+    if packages is not None:
+        table = next((s for s in packages.sections if isinstance(s, Table)), None)
+        if packages.status in (Status.OK, Status.WARNING):
+            count = sum(1 for row in table.rows if row[0] != "Held back") if table else 0
+            pending += count
+            sections.append(KeyValue("System", (("System packages", f"{count} update(s) available" if count
+                                                  else "Up to date"),)))
+        elif packages.status is not Status.UNSUPPORTED:
+            unknown = True
+            sections.append(KeyValue("System", (("System packages", "Could not be checked"),)))
     if os_info is not None:
         kv = next((s for s in os_info.sections if isinstance(s, KeyValue)), None)
         if os_info.status in (Status.OK,) and kv:
@@ -70,7 +82,7 @@ def build_updates(os_info: Result | None, flatpak_rows: list[tuple[str, ...]] | 
     else:
         unknown = True
         sections.append(KeyValue("Apps", (("App updates", f"Could not be checked: {flatpak_error or 'unknown error'}"),)))
-    if os_info is None and flatpak_rows is None and flatpak_error == "Flatpak is not installed":
+    if os_info is None and packages is None and flatpak_rows is None and flatpak_error == "Flatpak is not installed":
         return Result(Status.UNSUPPORTED, "Neither image-based updates nor Flatpak are available here.", tuple(sections))
     if pending:
         return Result(Status.WARNING, f"{pending} update(s) available.", tuple(sections))
@@ -82,8 +94,10 @@ def build_updates(os_info: Result | None, flatpak_rows: list[tuple[str, ...]] | 
 def run_updates(_params, ctx) -> Result:
     from lcc.operations.system import RPM_OSTREE_ARGS, parse_rpm_ostree
 
+    from lcc.operations.system import image_only
+
     os_info = None
-    if ctx.platform.is_atomic or ctx.executor.available("rpm-ostree"):
+    if image_only(ctx) is None:  # Phase 6: only image-based systems have rpm-ostree updates
         os_info = run_program(ctx, "rpm-ostree", RPM_OSTREE_ARGS, lambda r: parse_rpm_ostree(r.stdout), timeout=30)
     fp_rows, fp_err = None, None
     try:
@@ -94,9 +108,15 @@ def run_updates(_params, ctx) -> Result:
             fp_err = "timed out" if res.timed_out else (res.stderr.strip().splitlines() or ["error"])[-1]
     except ProgramUnavailable:
         fp_err = "Flatpak is not installed"
-    r = build_updates(os_info, fp_rows, fp_err)
+    from lcc.operations import packages as pk
+
+    pk_info = None
+    if pk._unsupported(ctx) is None:
+        pk_info = pk.run_check({}, ctx)
+    r = build_updates(os_info, fp_rows, fp_err, pk_info)
+    first = ("pkcon " + " ".join(pk.GET_UPDATES_ARGS)) if pk_info is not None else "rpm-ostree status --json (cached-update)"
     return Result(r.status, r.summary, r.sections,
-                  technical="rpm-ostree status --json (cached-update)\nflatpak " + " ".join(FLATPAK_UPDATES_ARGS))
+                  technical=first + "\nflatpak " + " ".join(FLATPAK_UPDATES_ARGS))
 
 
 # ---------------------------------------------------------------- details of one app (Phase 2)
@@ -166,6 +186,7 @@ def register(reg: Registry) -> None:
         summary="Checks whether a system update or app updates are available. This contacts the internet to "
                 "check app updates, but installs nothing.",
         risk=RiskLevel.READ_ONLY, effects=(Effect.READS_SOFTWARE, Effect.CONTACTS_INTERNET), run=run_updates,
-        timeout_s=100, technical="rpm-ostree status --json; flatpak remote-ls --updates",
+        timeout_s=220,  # Phase 6: up to 120 s for PackageKit, then up to 60 s for Flatpak
+        technical="rpm-ostree status --json or pkcon get-updates; flatpak remote-ls --updates",
         keywords=("update", "upgrade", "outdated", "windows update")))
     register_phase2(reg)

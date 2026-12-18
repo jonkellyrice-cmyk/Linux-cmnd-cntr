@@ -58,8 +58,9 @@ class BuiltInCatalogue(unittest.TestCase):
         self.reg = build_registry()
 
     def test_catalogue_is_complete(self):
-        # 23 from Phase 1, 2 list-based (Phase 2), 6 maintenance (Phase 3), 5 service operations (Phase 4).
-        self.assertEqual(len(self.reg.all()), 36)
+        # 23 from Phase 1, 2 list-based (Phase 2), 6 maintenance (Phase 3), 5 service operations (Phase 4),
+        # 1 PackageKit check (Phase 6).
+        self.assertEqual(len(self.reg.all()), 37)
         for op_id in ("system.service_logs", "software.app_details",
                       "maintenance.install_app", "maintenance.remove_app", "advanced.service_stop"):
             self.assertIsNotNone(self.reg.get(op_id).choices)

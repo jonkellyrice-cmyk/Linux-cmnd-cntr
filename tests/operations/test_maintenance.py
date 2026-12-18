@@ -15,6 +15,8 @@ from lcc.core.params import ParamError
 from lcc.core.registry import Registry
 from lcc.core.service import OperationRefused, OperationService
 from lcc.operations import maintenance as m
+from lcc.platform.detect import Platform
+from lcc.platform.profiles import Family
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 STATUS = (FIXTURES / "rpm_ostree_status.json").read_text()
@@ -46,8 +48,9 @@ class Scripted:
 
 
 class Ctx:
-    def __init__(self, executor):
+    def __init__(self, executor, family=Family.BAZZITE):
         self.executor = executor
+        self.platform = Platform(family=family)  # Phase 6: rpm-ostree operations need an image-based system
 
 
 def service(executor):
@@ -217,6 +220,43 @@ class ThroughTheService(unittest.TestCase):
         _r, token = svc.preview("maintenance.update_apps")
         result, _ = svc.run("maintenance.update_apps", {}, confirmation=token)
         self.assertIs(result.status, Status.FAILED)
+
+
+class OtherPlatforms(unittest.TestCase):
+    """Phase 6: rpm-ostree operations refuse on every system that is not image-based, before
+    any program runs, and say what to use instead."""
+
+    def test_refused_without_running_anything(self):
+        for family in (Family.FEDORA, Family.UBUNTU, Family.DEBIAN, Family.OTHER):
+            ex = Scripted({("rpm-ostree", "status"): STATUS})
+            ctx = Ctx(ex, family)
+            for fn in (m.preview_system_update, m.run_system_update, m.preview_system_rollback,
+                       m.run_system_rollback, m.run_clean_cache):
+                with self.subTest(family=family, fn=fn.__name__):
+                    self.assertIs(fn({}, ctx).status, Status.UNSUPPORTED)
+            with self.assertRaises(RuntimeError):
+                m.fingerprint_system({}, ctx)
+            self.assertEqual(ex.calls, [])
+
+    def test_package_systems_are_pointed_to_the_package_update(self):
+        r = m.preview_system_update({}, Ctx(Scripted({}), Family.UBUNTU))
+        self.assertIn("Check for System Package Updates", r.summary)
+
+    def test_no_preview_token_and_no_run_through_the_service(self):
+        ex = Scripted({("rpm-ostree", "status"): STATUS})
+        reg = Registry()
+        m.register(reg)
+        svc = OperationService(reg, Ctx(ex, Family.FEDORA), NullAuditLog(), max_risk=RiskLevel.MODERATE)
+        try:
+            result, token = svc.preview("maintenance.system_update")
+            self.assertEqual(token, "")
+            with self.assertRaises(OperationRefused):
+                svc.run("maintenance.system_update", {}, confirmation=token)
+            result, _ = svc.run("maintenance.clean_cache")
+            self.assertIs(result.status, Status.UNSUPPORTED)
+        finally:
+            svc.shutdown()
+        self.assertEqual(ex.changing_calls(), [])
 
 
 if __name__ == "__main__":

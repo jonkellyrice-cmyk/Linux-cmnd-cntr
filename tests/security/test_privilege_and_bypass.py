@@ -81,6 +81,50 @@ class NoEscalationPaths(unittest.TestCase):
         self.assertEqual(importers, {"lcc/platform/detect.py"})
 
 
+class PackageKitIsNarrow(unittest.TestCase):
+    """Phase 6: pkcon is on the allowlist, but only the PackageKit module runs it, read-only,
+    with one fixed argument list and no user input. No operation changes packages with it."""
+
+    def test_only_the_packages_module_names_pkcon(self):
+        users = {name for name, tree in _sources() for n in ast.walk(tree)
+                 if isinstance(n, ast.Constant) and n.value == "pkcon"}
+        self.assertEqual(users, {"lcc/backends/exec.py", "lcc/operations/packages.py"})
+
+    def test_fixed_arguments_only(self):
+        from lcc.operations import packages as pk
+        tree = ast.parse((LCC / "operations" / "packages.py").read_text())
+        # Every call that names "pkcon" (executor.run or run_program) passes GET_UPDATES_ARGS next.
+        calls = [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+                 and any(isinstance(a, ast.Constant) and a.value == "pkcon" for a in n.args)]
+        self.assertTrue(calls)
+        for call in calls:
+            names = [a.value if isinstance(a, ast.Constant) else getattr(a, "id", None) for a in call.args]
+            self.assertEqual(names[names.index("pkcon") + 1], "GET_UPDATES_ARGS")
+        self.assertEqual(pk.GET_UPDATES_ARGS, ("--plain", "--noninteractive", "get-updates"))
+        reg = Registry()
+        pk.register(reg)
+        self.assertTrue(all(not op.params.params and op.risk is RiskLevel.READ_ONLY for op in reg.all()))
+
+    def test_package_update_services_are_protected(self):
+        for unit in ("packagekit.service", "packagekit-offline-update.service", "dnf-makecache.service",
+                     "dnf-automatic.service", "apt-daily.service", "apt-daily-upgrade.service",
+                     "unattended-upgrades.service", "snapd.service", "snapd.seeded.service",
+                     "gdm3.service", "apparmor.service", "dnf5-makecache.service", "dnf5-automatic.service",
+                     "fwupd.service", "fwupd-refresh.service"):
+            with self.subTest(unit=unit):
+                self.assertTrue(adv.is_protected(unit))
+        for unit in ("cups.service", "sshd.service", "ssh.service", "ufw.service", "docker.service"):
+            with self.subTest(unit=unit):
+                self.assertFalse(adv.is_protected(unit))
+
+    def test_debian_and_ubuntu_names_get_the_same_warnings(self):
+        self.assertIsNotNone(adv.exposure_warning("start", ["ssh.service"]))
+        self.assertIsNotNone(adv.exposure_warning("disable", ["ufw.service"]))
+        self.assertIsNone(adv.exposure_warning("restart", ["ufw.service"]))  # re-applies the firewall
+        self.assertIsNotNone(adv.exposure_warning("stop", ["networking.service"]))
+        self.assertIsNone(adv.exposure_warning("stop", ["ssh.service"]))
+
+
 class DestructiveStaysOff(unittest.TestCase):
     """Phase 5 ships the framework only. These fail the moment anyone turns something on,
     so that change cannot slip into a pull request unnoticed."""
