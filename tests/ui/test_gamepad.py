@@ -94,13 +94,15 @@ class Navigation(unittest.TestCase):
         self.assertEqual(self.ran, ["demo.two"])
 
     def test_tabs_switch_category_and_wrap(self):
-        self.nav.dispatch("next_tab")
+        # Order: All operations, Favourites, Recent (Phase 2), then the categories.
+        for _ in range(3):
+            self.nav.dispatch("next_tab")
         _spin()
         self.assertEqual(self.win.sidebar.currentItem().text(), "Storage")
         self.assertEqual([c.op.id for c in self.win.visible_cards()], ["demo.one", "demo.two"])
         self.assertIs(self.focused(), self.buttons()[0])
-        self.nav.dispatch("previous_tab")
-        self.nav.dispatch("previous_tab")
+        for _ in range(4):  # Storage -> Recent -> Favourites -> All -> wraps to the last category
+            self.nav.dispatch("previous_tab")
         self.assertEqual(self.win.sidebar.currentRow(), self.win.sidebar.count() - 1)
 
     def test_tab_clears_search(self):

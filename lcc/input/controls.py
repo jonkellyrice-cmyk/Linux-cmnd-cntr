@@ -5,7 +5,9 @@ Ported from yafti-gtk's ControllerInput (GPL-3.0). Pure: no SDL, no Qt.
 from __future__ import annotations
 
 # Commands a button press can produce, in the order they are reported.
-BUTTON_COMMANDS = ("back", "confirm", "focus_search", "previous_tab", "next_tab")
+# Phase 2: D-pad left/right change the focused choice; Y toggles a favourite.
+BUTTON_COMMANDS = ("back", "confirm", "focus_search", "previous_tab", "next_tab",
+                   "left", "right", "toggle_favourite")
 # Commands that may change what is on screen; the driver drops the rest of a sample after one.
 ACTIVATING_COMMANDS = ("confirm", "back", "focus_search")
 
@@ -15,7 +17,7 @@ REPEAT_S = 0.100
 
 # SDL_GamepadButtonLabel values -> printed glyphs (Xbox letters, then PlayStation shapes).
 _GLYPHS = {1: "Ⓐ", 2: "Ⓑ", 3: "Ⓧ", 4: "Ⓨ", 5: "✕", 6: "○", 7: "▢", 8: "△"}
-_DEFAULT_GLYPHS = {"confirm": "Ⓐ", "back": "Ⓑ", "focus_search": "Ⓧ"}
+_DEFAULT_GLYPHS = {"confirm": "Ⓐ", "back": "Ⓑ", "focus_search": "Ⓧ", "toggle_favourite": "Ⓨ"}
 
 
 def button_glyph(command: str, labels: dict | None = None) -> str:
@@ -24,8 +26,8 @@ def button_glyph(command: str, labels: dict | None = None) -> str:
 
 
 def legend_text(labels: dict | None = None) -> str:
-    run, back, search = (button_glyph(c, labels) for c in ("confirm", "back", "focus_search"))
-    return f"↑↓ Move · {run} Run · {back} Back · {search} Search · LB/RB Categories"
+    run, back, search, fav = (button_glyph(c, labels) for c in ("confirm", "back", "focus_search", "toggle_favourite"))
+    return f"↑↓ Move · ←→ Choose · {run} Run · {back} Back · {search} Search · {fav} Favourite · LB/RB Categories"
 
 
 class ControllerInput:

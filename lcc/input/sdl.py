@@ -10,10 +10,10 @@ import ctypes.util
 
 
 class SDLGamepad:
-    # Command -> SDL_GamepadButton (positional: SOUTH, EAST, WEST, LEFT/RIGHT_SHOULDER, DPAD_*).
-    BUTTONS = {"confirm": 0, "back": 1, "focus_search": 2, "previous_tab": 9, "next_tab": 10,
+    # Command -> SDL_GamepadButton (positional: SOUTH, EAST, WEST, NORTH, LEFT/RIGHT_SHOULDER, DPAD_*).
+    BUTTONS = {"confirm": 0, "back": 1, "focus_search": 2, "toggle_favourite": 3, "previous_tab": 9, "next_tab": 10,
                "up": 11, "down": 12, "left": 13, "right": 14}
-    LABELLED = ("confirm", "back", "focus_search")
+    LABELLED = ("confirm", "back", "focus_search", "toggle_favourite")
     INIT_GAMEPAD = 0x00002000
 
     def __init__(self) -> None:

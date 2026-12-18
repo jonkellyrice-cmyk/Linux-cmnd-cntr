@@ -42,8 +42,11 @@ class BuiltInCatalogue(unittest.TestCase):
     def setUp(self):
         self.reg = build_registry()
 
-    def test_phase1_catalogue_is_complete(self):
-        self.assertEqual(len(self.reg.all()), 23)
+    def test_catalogue_is_complete(self):
+        # 23 from Phase 1, plus 2 list-based operations from Phase 2.
+        self.assertEqual(len(self.reg.all()), 25)
+        for op_id in ("system.service_logs", "software.app_details"):
+            self.assertIsNotNone(self.reg.get(op_id).choices)
 
     def test_every_builtin_operation_is_read_only(self):
         for op in self.reg.all():

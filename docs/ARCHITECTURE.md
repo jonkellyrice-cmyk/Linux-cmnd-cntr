@@ -12,7 +12,8 @@ lcc/ui/          Qt Widgets (PySide6). Calls OperationService only. No subproces
 lcc/input/       gamepad input: SDL3 (ctypes, read-only), edge/repeat logic, polling driver.
                  No Qt; lcc/ui/gamepad.py supplies the timer and turns commands into focus moves.
 lcc/core/        model (results, risk), params (typed validation), registry (the catalogue),
-                 service (the only way to run anything), audit (append-only log)
+                 service (the only way to run anything), audit (append-only log),
+                 prefs (favourites and recents), export (Markdown, JSON, CSV)
 lcc/operations/  one module per category; pure parse/build functions + thin runners
 lcc/backends/    exec (allowlisted programs), dbus (read-only client), procfs (/proc, /sys)
 lcc/platform/    os-release and hardware detection; the Context passed to runners
@@ -34,6 +35,21 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
    tools or services report "Not supported", never "healthy".
 6. **Audit.** Every run and refusal is appended to
    `~/.local/state/linux-command-center/audit.jsonl`.
+7. **Lists offered are not trusted (Phase 2).** An operation may declare a `choices` provider that
+   reads the values to offer (installed services, installed apps). It runs through
+   `OperationService.options()` with the same lookup, risk ceiling and time limit as a run, and
+   only names the operation's declared parameters. The list is what the UI offers; it is not what
+   makes a value safe. The service still validates every value by its type before running, list
+   providers keep only values that validation accepts, and each value is passed so it can never be
+   read as an option (`--unit=<service>`, `flatpak info -- <app>`).
+   (`tests/core/test_service_options.py`, `tests/operations/test_phase2_ops.py`)
+8. **Preferences name, never define.** `~/.config/linux-command-center/prefs.json` holds favourite
+   and recent operation IDs only. On load anything that is not a known operation is dropped, so the
+   file cannot add, change or reclassify an operation. It is written atomically, readable only by
+   the user. (`tests/core/test_prefs.py`)
+9. **Exports are inert.** CSV cells that a spreadsheet would read as a formula (`=`, `+`, `-`, `@`)
+   are prefixed with an apostrophe, because values such as process names come from the system.
+   (`tests/core/test_export.py`)
 
 ## Privileged work (later phases)
 
@@ -52,8 +68,10 @@ button, so a gamepad can do nothing the mouse cannot, and every run still goes t
 
 | Button | Action |
 |---|---|
-| D-pad / left stick up, down | Move between Run buttons (up from the first goes to search) |
-| A (✕) | Run the focused operation |
+| D-pad / left stick up, down | Move between choice lists and Run buttons (up from the first goes to search) |
+| D-pad left, right | Change the focused choice (Phase 2) |
+| A (✕) | Run the focused operation; on a choice list, move to that card's Run button |
+| Y (△) | Add or remove the focused operation from favourites (Phase 2) |
 | B (○) | Clear the search; if empty, go to the category list |
 | X (▢) | Search |
 | LB / RB | Previous / next category |

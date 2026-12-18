@@ -10,7 +10,8 @@ class InputTests(unittest.TestCase):
         self.input.update(set(), 0, 0, 0)
 
     def test_button_edges(self):
-        for button in ("confirm", "back", "focus_search", "previous_tab", "next_tab"):
+        for button in ("confirm", "back", "focus_search", "previous_tab", "next_tab", "left", "right",
+                       "toggle_favourite"):
             self.assertEqual(self.input.update({button}, 0, 0, 0), [button])
             self.assertEqual(self.input.update({button}, 0, 0, 1), [])
             self.input.update(set(), 0, 0, 2)
@@ -23,9 +24,15 @@ class InputTests(unittest.TestCase):
         self.assertEqual(self.input.update(set(), .6, -.8, .1), ["up"])
         self.assertEqual(self.input.update({"down"}, 1, 0, .2), ["down"])
 
-    def test_horizontal_controls_do_not_navigate(self):
-        for buttons, x, y in [({"left"}, 0, 0), ({"right"}, 0, 0), (set(), -1, 0), (set(), 1, .5)]:
-            self.assertEqual(self.input.update(buttons, x, y, 0), [])
+    def test_horizontal_stick_does_not_navigate(self):
+        # Changed in Phase 2: D-pad left/right now report edges (to change a choice); the stick still does not.
+        for x, y in [(-1, 0), (1, .5)]:
+            self.assertEqual(self.input.update(set(), x, y, 0), [])
+
+    def test_dpad_left_right_are_edges_without_repeat(self):
+        self.assertEqual(self.input.update({"left"}, 0, 0, 0), ["left"])
+        self.assertEqual(self.input.update({"left"}, 0, 0, 1), [])
+        self.assertEqual(self.input.update({"right"}, 0, 0, 2), ["right"])
 
     def test_repeat_and_direction_change(self):
         self.assertEqual(self.input.update({"down"}, 0, 0, 0), ["down"])
@@ -43,7 +50,7 @@ class InputTests(unittest.TestCase):
         self.assertEqual(self.input.update({"confirm"}, 0, 0, 3), ["confirm"])
 
     def test_unknown_buttons_produce_nothing(self):
-        self.assertEqual(self.input.update({"toggle_startup", "left"}, 0, 0, 0), [])
+        self.assertEqual(self.input.update({"toggle_startup"}, 0, 0, 0), [])
 
 
 class LegendTests(unittest.TestCase):
@@ -52,10 +59,12 @@ class LegendTests(unittest.TestCase):
         self.assertIn("Ⓐ Run", text)
         self.assertIn("Ⓑ Back", text)
         self.assertIn("Ⓧ Search", text)
+        self.assertIn("Ⓨ Favourite", text)
         self.assertEqual(button_glyph("focus_search"), "Ⓧ")
 
     def test_sony_labels(self):
-        sony = legend_text({"confirm": 5, "back": 6, "focus_search": 7})
+        sony = legend_text({"confirm": 5, "back": 6, "focus_search": 7, "toggle_favourite": 8})
+        self.assertIn("△ Favourite", sony)
         self.assertIn("✕ Run", sony)
         self.assertIn("○ Back", sony)
         self.assertEqual(button_glyph("focus_search", {"focus_search": 7}), "▢")

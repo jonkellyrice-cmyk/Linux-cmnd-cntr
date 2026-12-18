@@ -8,6 +8,7 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from lcc import __version__
+from lcc.core.prefs import PrefsStore
 from lcc.core.service import OperationService
 from lcc.operations import build_registry
 from lcc.platform.detect import Context
@@ -26,7 +27,7 @@ def main(argv: list[str] | None = None) -> int:
     registry = build_registry()
     service = OperationService(registry, ctx)
     window = MainWindow(registry, service, subtitle=f"{ctx.platform.description} · version {__version__} · "
-                                                    "read-only mode")
+                                                    "read-only mode", prefs_store=PrefsStore())
     window.show()
     QTimer.singleShot(0, window.gamepad.start)
     return app.exec()
