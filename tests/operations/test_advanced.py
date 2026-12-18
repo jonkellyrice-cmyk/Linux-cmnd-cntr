@@ -188,6 +188,23 @@ class ReviewFindings(unittest.TestCase):
         self.assertIn("could not be read", self.preview("enable", "bluetooth.service").summary)
         self.assertEqual(self.fake.changes, [])
 
+    def test_remote_access_and_network_changes_get_a_stronger_warning(self):  # finding 6, owner's choice
+        for name, state in (("sshd.service", "disabled"), ("firewalld.service", "enabled"),
+                            ("NetworkManager.service", "enabled")):
+            self.fake.units[name] = unit(name, "active" if state == "enabled" else "inactive",
+                                         "running" if state == "enabled" else "dead")
+            self.fake.file_state[name] = state
+        for action, name, words in (("enable", "sshd.service", "remote login"), ("start", "sshd.service", "log in"),
+                                    ("stop", "firewalld.service", "firewall"),
+                                    ("disable", "NetworkManager.service", "Network and internet")):
+            with self.subTest(action=action, name=name):
+                r = self.preview(action, name)
+                self.assertIs(r.status, Status.WARNING)
+                self.assertIn(words, r.summary)
+                self.assertEqual(r.sections[0].pairs[0][0], "⚠ Warning")
+        self.assertNotIn("Warning", dict(self.preview("stop", "sshd.service").sections[0].pairs)
+                         if self.preview("stop", "sshd.service").sections else {})
+
     def test_parse_install(self):
         text = "[Unit]\nAlso=x.service\n[Install]\n# Also=y.service\nAlso=a.service b.socket\nAlias=c.service\n"
         self.assertEqual(adv.parse_install(text), (["a.service", "b.socket"], ["c.service"]))

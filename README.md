@@ -96,6 +96,8 @@ Limits that cannot be switched off:
   Polkit, the login manager, `systemd-*`, rpm-ostree, bootc, uupd) are never offered and are
   refused if asked for, under any of their names. So is a change that systemd would carry over to
   one of them (for example stopping a service the login manager depends on).
+- Turning on remote login (`sshd`), or stopping the firewall (`firewalld`) or NetworkManager, is
+  allowed but the preview shows a stronger warning first.
 - No masking, no user services, no reboot or power actions, nothing that acts on many services.
 - Destructive operations (risk level 4) do not exist and are refused.
 

@@ -47,6 +47,24 @@ PROTECTED_PREFIXES = ("systemd-", "polkit", "user@", "user-runtime-dir@", "getty
                       "rpm-ostree", "bootc", "uupd", "greenboot", "ublue-update")
 TRANSITIONAL = ("activating", "deactivating", "reloading", "refreshing")
 
+# Allowed in Advanced Mode, but with a stronger warning in the preview (owner's decision after the
+# Phase 4 review): these open remote access or can cut the network.
+EXPOSURE_WARNINGS = {
+    ("sshd.service", ("start", "restart", "enable")):
+        "This lets other computers log in to this one over the network (remote login).",
+    ("firewalld.service", ("stop", "restart", "disable")):
+        "This turns off the firewall, so programs on this computer can be reached from the network.",
+    ("NetworkManager.service", ("stop", "restart", "disable")):
+        "Network and internet may stop working until it is started again or the computer restarts.",
+}
+
+
+def exposure_warning(action: str, names) -> str | None:
+    for (name, actions), text in EXPOSURE_WARNINGS.items():
+        if action in actions and name in names:
+            return text
+    return None
+
 
 # ---------------------------------------------------------------- pure checks
 
@@ -181,6 +199,11 @@ def build_preview(action: str, props: dict, file_state: str,
         pairs.append(("Other parts that use it", ", ".join(needed_by[:12]) + (" …" if len(needed_by) > 12 else "")))
     if action == "restart" and props.get("ActiveState") != "active":
         pairs.append(("Note", "It is not running now, so restarting starts it."))
+    warning = exposure_warning(action, set(props.get("Names", ())) | {unit})
+    if warning:
+        pairs.insert(0, ("⚠ Warning", warning))
+        return Result(Status.WARNING, f"Would {action} {unit}. {warning}", (KeyValue("Service change", tuple(pairs)),),
+                      technical=f"D-Bus: {MANAGER}.LoadUnit + {UNIT_IFACE} properties + GetUnitFileState")
     return Result(Status.WARNING, f"Would {action} {unit}.", (KeyValue("Service change", tuple(pairs)),),
                   technical=f"D-Bus: {MANAGER}.LoadUnit + {UNIT_IFACE} properties + GetUnitFileState")
 
