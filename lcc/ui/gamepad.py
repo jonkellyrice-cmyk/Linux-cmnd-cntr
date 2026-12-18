@@ -1,0 +1,165 @@
+"""Gamepad navigation for the main window: Qt timer for the driver, focus gating, commands.
+
+The driver only polls while the window is the active window and no modal dialog
+or popup is open. Commands only move focus, change category or search, or press
+a Run button; everything a button press runs still goes through OperationService.
+"""
+from __future__ import annotations
+
+import sys
+
+from PySide6.QtCore import QObject, QTimer
+from PySide6.QtWidgets import QApplication, QLabel
+
+from lcc.input.controls import legend_text
+from lcc.input.driver import ControllerDriver
+
+
+class QtScheduler(QObject):
+    """GLib-style timeout_add/source_remove on top of QTimer, for ControllerDriver."""
+
+    def __init__(self, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self._timers: dict[int, QTimer] = {}
+        self._next = 1
+
+    def timeout_add(self, ms: int, fn) -> int:
+        source, self._next = self._next, self._next + 1
+        timer = QTimer(self)
+        timer.setInterval(ms)
+
+        def tick() -> None:
+            if fn() is False:
+                self.source_remove(source)
+
+        timer.timeout.connect(tick)
+        self._timers[source] = timer
+        timer.start()
+        return source
+
+    def source_remove(self, source: int) -> None:
+        timer = self._timers.pop(source, None)
+        if timer is not None:
+            timer.stop()
+            timer.deleteLater()
+
+
+class GamepadNavigator(QObject):
+    """Connects a ControllerDriver to MainWindow. `start()` loads SDL; tests may pass a backend."""
+
+    def __init__(self, window) -> None:
+        super().__init__(window)
+        self.window = window
+        self.driver: ControllerDriver | None = None
+        self.scheduler = QtScheduler(self)
+        self.closed = False
+        self.legend = QLabel()
+        self.legend.setVisible(False)
+        self.legend.setAccessibleName("Gamepad controls")
+        window.statusBar().addPermanentWidget(self.legend)
+        self._sync_pending = False
+
+    # -- lifecycle -------------------------------------------------------------
+
+    def start(self, backend=None) -> bool:
+        if self.closed or self.driver is not None:
+            return False
+        if backend is None:
+            try:
+                from lcc.input.sdl import SDLGamepad
+                backend = SDLGamepad()
+            except Exception as error:  # noqa: BLE001 - no SDL3 or no gamepad subsystem
+                print(f"Warning: gamepad support disabled: {error}", file=sys.stderr)
+                return False
+        self.driver = ControllerDriver(backend, self.context, self.dispatch, self.scheduler, active=False)
+        app = QApplication.instance()
+        app.applicationStateChanged.connect(self.context_changed)
+        app.focusWindowChanged.connect(self.context_changed)
+        self.sync()
+        return True
+
+    def close(self) -> None:
+        self.closed = True
+        if self.driver is not None:
+            self.driver.close()
+            self.driver = None
+
+    def context(self):
+        """'main' while the window may take gamepad input, otherwise None."""
+        w = self.window
+        if self.closed or not w.isVisible() or not w.isActiveWindow():
+            return None
+        if QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None:
+            return None
+        return "main"
+
+    def context_changed(self, *_args) -> None:
+        if self.closed or self.driver is None:
+            return
+        self.driver.reset_inputs()
+        if not self._sync_pending:  # coalesce bursts of focus notifications
+            self._sync_pending = True
+            QTimer.singleShot(0, self.sync)
+
+    def sync(self) -> None:
+        self._sync_pending = False
+        if not self.closed and self.driver is not None:
+            self.driver.set_active(self.context() is not None)
+
+    # -- commands --------------------------------------------------------------
+
+    def targets(self) -> list:
+        return [card.button for card in self.window.visible_cards() if card.button.isEnabled()]
+
+    def focus_target(self, button) -> None:
+        if not button.isVisible():
+            # Cards re-added after a category or search change are shown on the next
+            # event-loop turn (Qt queues the show); focus them once they are visible.
+            QTimer.singleShot(0, lambda: self.focus_target(button) if button.isVisible() else None)
+            return
+        button.setFocus()
+        self.window.card_scroll.ensureWidgetVisible(button.parentWidget())
+
+    def dispatch(self, command: str) -> None:
+        w = self.window
+        labels = self.driver.backend.button_labels if self.driver is not None else None
+        self.legend.setText(legend_text(labels))
+        self.legend.setVisible(True)
+        focused = QApplication.focusWidget()
+        targets = self.targets()
+        if command == "focus_search":
+            w.search.setFocus()
+            w.search.selectAll()
+        elif command == "back":
+            if w.search.text():
+                w.search.clear()
+                if targets := self.targets():
+                    self.focus_target(targets[0])
+            else:
+                w.sidebar.setFocus()
+        elif command in ("previous_tab", "next_tab"):
+            if w.search.text():
+                w.search.clear()
+            count = w.sidebar.count()
+            step = 1 if command == "next_tab" else -1
+            w.sidebar.setCurrentRow((w.sidebar.currentRow() + step) % count)
+            if targets := self.targets():
+                self.focus_target(targets[0])
+        elif command == "confirm":
+            if focused in targets:
+                focused.click()
+            elif targets:
+                self.focus_target(targets[0])
+        elif command in ("up", "down"):
+            if not targets:
+                return
+            index = targets.index(focused) if focused in targets else None
+            if command == "down":
+                self.focus_target(targets[0 if index is None else min(index + 1, len(targets) - 1)])
+            elif index is None:
+                if focused is not w.search:
+                    self.focus_target(targets[0])
+            elif index == 0:
+                w.search.setFocus()
+            else:
+                self.focus_target(targets[index - 1])
