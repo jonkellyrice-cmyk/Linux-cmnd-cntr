@@ -46,9 +46,8 @@ helper is only considered if an operation has no such service, and it gets its o
   Phase 1, with measurements.
 - **Phase 1b.** Port the inherited gamepad support (`ControllerInput`, `SDLGamepad`, polling
   driver) into `lcc/input/` and retire `yafti_gtk.py` and its assets.
-- **CI.** The inherited `.github/workflows/create-release.yml` creates a GitHub release on every
-  push to `main` whose metainfo version (still read from `io.github.ublue_os.yafti_gtk.metainfo.xml`)
-  is higher than the latest tag. This fork has no tags yet, so the next push to `main`, including
-  merging a pull request, would publish release `v0.2.5`. It runs no tests. Replacing it with a
-  test-only workflow, or limiting it to manual runs, is the owner's decision and is not part of
-  Phase 1.
+- **CI.** The inherited `.github/workflows/create-release.yml` runs only when started by hand
+  (workflow_dispatch) on `main`; pushes and pull requests no longer trigger it. When started, it
+  publishes a release if the metainfo version (still read from `io.github.ublue_os.yafti_gtk.metainfo.xml`)
+  is higher than the latest tag; this fork has no tags, so a first run would publish `v0.2.5`. It runs
+  no tests; a test workflow is a later decision.
