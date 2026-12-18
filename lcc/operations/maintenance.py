@@ -20,7 +20,7 @@ from lcc.core.params import FLATPAK_APP_ID, Choice, Identifier, ParamError, Para
 from lcc.core.registry import Category, Operation, Registry, Reversibility
 from lcc.operations._common import run_program
 from lcc.operations.software import _tsv, parse_flatpak_info
-from lcc.operations.system import RPM_OSTREE_ARGS, _image
+from lcc.operations.system import RPM_OSTREE_ARGS, _image, image_only
 
 REMOTE = "flathub"  # the only remote the app installs from
 SCOPES = {"All users": "--system", "Just me": "--user"}
@@ -239,6 +239,8 @@ def run_remove(params, ctx) -> Result:
 # ---------------------------------------------------------------- system update
 
 def preview_system_update(_params, ctx) -> Result:
+    if (no := image_only(ctx)) is not None:  # Phase 6: rpm-ostree systems only
+        return no
     def parse(r) -> Result:
         data = parse_status(r.stdout)
         if data.get("transaction"):
@@ -262,6 +264,8 @@ def preview_system_update(_params, ctx) -> Result:
 
 
 def fingerprint_system(_params, ctx) -> str:
+    if image_only(ctx) is not None:
+        raise RuntimeError("not an image-based system")
     res = ctx.executor.run("rpm-ostree", RPM_OSTREE_ARGS, timeout=30)
     if not res.ok:
         raise RuntimeError("rpm-ostree could not report the system status")
@@ -269,6 +273,8 @@ def fingerprint_system(_params, ctx) -> str:
 
 
 def run_system_update(_params, ctx) -> Result:
+    if (no := image_only(ctx)) is not None:  # Phase 6: rpm-ostree systems only
+        return no
     return run_program(ctx, "rpm-ostree", SYSTEM_UPDATE_ARGS,
                        _changed("rpm-ostree", "The update is installed. Restart to use it.",
                                 "No newer system version is available.", "No upgrade available"),
@@ -278,6 +284,8 @@ def run_system_update(_params, ctx) -> Result:
 # ---------------------------------------------------------------- system rollback
 
 def preview_system_rollback(_params, ctx) -> Result:
+    if (no := image_only(ctx)) is not None:  # Phase 6: rpm-ostree systems only
+        return no
     def parse(r) -> Result:
         data = parse_status(r.stdout)
         if data.get("transaction"):
@@ -296,6 +304,8 @@ def preview_system_rollback(_params, ctx) -> Result:
 
 
 def run_system_rollback(_params, ctx) -> Result:
+    if (no := image_only(ctx)) is not None:  # Phase 6: rpm-ostree systems only
+        return no
     return run_program(ctx, "rpm-ostree", SYSTEM_ROLLBACK_ARGS,
                        _changed("rpm-ostree", "Done. The change takes effect after the next restart."), timeout=300)
 
@@ -303,6 +313,8 @@ def run_system_rollback(_params, ctx) -> Result:
 # ---------------------------------------------------------------- cache clean-up (low)
 
 def run_clean_cache(_params, ctx) -> Result:
+    if (no := image_only(ctx)) is not None:  # Phase 6: rpm-ostree systems only
+        return no
     return run_program(ctx, "rpm-ostree", CLEAN_CACHE_ARGS,
                        _changed("rpm-ostree", "Cached package lists were removed. They are downloaded again "
                                               "when needed."), timeout=300)

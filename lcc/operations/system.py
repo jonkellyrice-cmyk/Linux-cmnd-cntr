@@ -11,12 +11,13 @@ from lcc.core.params import SYSTEMD_UNIT, Identifier, ParamError, ParamSchema
 from lcc.core.registry import Category, Operation, Registry
 from lcc.operations._common import dbus_unavailable, human_bytes, human_duration, run_program
 from lcc.platform.detect import parse_os_release
+from lcc.platform.profiles import Family, not_image_based_message, profile_for
 
 # ---------------------------------------------------------------- about
 
 
 def build_about(os_release: dict, kernel: str, hostname: str, desktop: str, atomic: bool,
-                mem_total: int | None) -> Result:
+                mem_total: int | None, family_label: str = "") -> Result:
     name = os_release.get("PRETTY_NAME") or os_release.get("NAME") or "Unknown Linux"
     pairs = [
         ("Operating system", name),
@@ -24,6 +25,7 @@ def build_about(os_release: dict, kernel: str, hostname: str, desktop: str, atom
         ("Version", os_release.get("VERSION_ID") or os_release.get("VERSION") or "—"),
         ("Update style", "Image-based (atomic): updates install as a whole and can be rolled back"
          if atomic else "Package-based"),
+        ("System family", family_label or "—"),
         ("Desktop", desktop or "—"),
         ("Linux kernel", kernel or "—"),
         ("Computer name", hostname or "—"),
@@ -42,7 +44,9 @@ def run_about(_params, ctx) -> Result:
     for line in (ctx.files.read("proc/meminfo") or "").splitlines():
         if line.startswith("MemTotal:"):
             mem = int(line.split()[1]) * 1024
-    r = build_about(rel, u.release, u.nodename, ctx.platform.desktop, ctx.platform.is_atomic, mem)
+    profile = ctx.platform.profile
+    label = profile.label + (" (the reference platform)" if profile.reference else "")
+    r = build_about(rel, u.release, u.nodename, ctx.platform.desktop, ctx.platform.is_atomic, mem, label)
     return Result(r.status, r.summary, r.sections, technical="/etc/os-release, uname(), /proc/meminfo")
 
 
@@ -113,9 +117,16 @@ def parse_rpm_ostree(text: str) -> Result:
                                              tuple(rows)), KeyValue("Updates", tuple(pairs))))
 
 
+def image_only(ctx) -> Result | None:
+    """Phase 6: rpm-ostree operations run only on Bazzite and Fedora Atomic. Elsewhere (or if
+    the platform is unknown) they are refused with a plain reason, before any program runs."""
+    profile = profile_for(getattr(getattr(ctx, "platform", None), "family", Family.OTHER))
+    return None if profile.image_based else Result(Status.UNSUPPORTED, not_image_based_message(profile))
+
+
 def run_deployments(_params, ctx) -> Result:
-    if not ctx.platform.is_atomic and not ctx.executor.available("rpm-ostree"):
-        return Result(Status.UNSUPPORTED, "This computer does not use image-based (rpm-ostree) updates.")
+    if (no := image_only(ctx)) is not None:
+        return no
     return run_program(ctx, "rpm-ostree", RPM_OSTREE_ARGS, lambda r: parse_rpm_ostree(r.stdout), timeout=30)
 
 

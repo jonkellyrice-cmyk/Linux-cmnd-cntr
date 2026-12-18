@@ -1,0 +1,10 @@
+Transaction:	Getting updates
+Status:	Waiting in queue
+Status:	Starting
+Status:	Querying
+Status:	Finished
+Results:
+Security   	openssl-1:3.1.4-4.fc41.x86_64 (updates)
+Bugfix     	firefox-133.0-1.fc41.x86_64 (updates)
+Enhancement	gnome-shell-47.2-1.fc41.x86_64 (updates)
+Normal     	tzdata-2024b-1.fc41.noarch (updates)

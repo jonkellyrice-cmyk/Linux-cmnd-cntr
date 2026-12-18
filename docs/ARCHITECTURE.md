@@ -17,7 +17,8 @@ lcc/core/        model (results, risk), params (typed validation), registry (the
 lcc/operations/  one module per category; pure parse/build functions + thin runners
 lcc/backends/    exec (allowlisted programs), dbus (read-only client), procfs (/proc, /sys),
                  systemd_control (Phase 4: five fixed systemd requests, authorised by Polkit)
-lcc/platform/    os-release and hardware detection; the Context passed to runners
+lcc/platform/    os-release and hardware detection; the Context passed to runners;
+                 profiles (Phase 6: which family of Linux, and which system-update tool applies)
 ```
 
 ## Rules the code enforces
@@ -117,6 +118,19 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
     only be cancelled. (`tests/core/test_destructive.py`, `tests/backends/test_polkit_gate.py`,
     `tests/ui/test_destructive_ui.py`, `tests/security/test_privilege_and_bypass.py`)
 
+16. **One app, several families of Linux (Phase 6).** `lcc/platform/profiles.py` classifies the
+    computer from `/etc/os-release` and `/run/ostree-booted` (pure, no programs run): Bazzite (the
+    reference platform) and Fedora Atomic use rpm-ostree; Fedora, Ubuntu and Debian (and systems
+    based on them) use PackageKit; anything else has no system-update operation. Each update
+    operation checks the family **before running any program** and refuses with a plain reason
+    elsewhere; an unknown platform counts as "anything else", so the check fails closed. Image-based
+    systems that are not Fedora are not assumed to be anything. `pkcon` runs only from
+    `lcc/operations/packages.py`, with two fixed argument lists and no user input; the update never
+    uses `--noninteractive`, so Polkit can ask. Package update services (PackageKit, `dnf-*`,
+    `apt-daily*`, unattended-upgrades, snapd), AppArmor and `gdm3` are protected from Advanced Mode,
+    and Debian/Ubuntu's `ssh`, `ufw` and `networking` get the same warnings as their Fedora
+    counterparts.
+
 ## Privileged work
 
 No root helper exists, and the app never runs as root or handles a password.
@@ -141,6 +155,14 @@ show the desktop prompt. A refusal is reported as “Permission was not given”
 these actions remembers a permission for a few minutes (`auth_admin_keep`); this app does not change
 Polkit's configuration. The app does not call `Reload` after enabling or disabling: that is a
 separate, system-wide permission, and the change still takes effect at the next startup.
+
+Phase 6 package updates on Fedora, Ubuntu and Debian run `pkcon` (PackageKit's client) the same
+way: as the user, with `packagekitd` asking Polkit. Packages are replaced in place, so unlike an
+rpm-ostree update there is no rollback, and the preview says so. If the update runs past its time
+limit, `pkcon` is stopped but PackageKit's transaction may continue, so the result is "unknown",
+not "failed". `pkcon` is not installed by default on every Ubuntu or Debian system (package
+`packagekit-tools`); without it the operations say so. **None of this has run on a real Fedora,
+Ubuntu or Debian system.**
 
 **No custom helper.** Every Phase 4 operation has an existing Polkit-checked service, so none is
 justified. If a later operation has no such service, a helper gets its own design and review.

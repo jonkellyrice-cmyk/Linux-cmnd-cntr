@@ -40,11 +40,16 @@ PROTECTED_NAMES = frozenset({
     "dbus.service", "dbus-broker.service", "polkit.service", "display-manager.service", "sddm.service",
     "gdm.service", "lightdm.service", "auditd.service", "emergency.service", "rescue.service",
     "flatpak-system-helper.service", "accounts-daemon.service",
+    # Phase 6: Fedora, Ubuntu and Debian equivalents (gdm3 is Debian's and Ubuntu's login manager).
+    "gdm3.service", "apparmor.service", "unattended-upgrades.service",
+    "packagekit.service", "packagekit-offline-update.service",
 })
 PROTECTED_PREFIXES = ("systemd-", "polkit", "user@", "user-runtime-dir@", "getty@", "serial-getty@",
                       "autovt@", "container-getty@", "initrd-", "ostree-",
                       # updates and anything that may reboot to apply one
-                      "rpm-ostree", "bootc", "uupd", "greenboot", "ublue-update")
+                      "rpm-ostree", "bootc", "uupd", "greenboot", "ublue-update",
+                      # Phase 6: package updates on Fedora, Ubuntu and Debian, and Ubuntu's snaps
+                      "dnf-", "apt-daily", "snapd.")
 TRANSITIONAL = ("activating", "deactivating", "reloading", "refreshing")
 
 # Allowed in Advanced Mode, but with a stronger warning in the preview (owner's decision after the
@@ -52,6 +57,13 @@ TRANSITIONAL = ("activating", "deactivating", "reloading", "refreshing")
 EXPOSURE_WARNINGS = {
     ("sshd.service", ("start", "restart", "enable")):
         "This lets other computers log in to this one over the network (remote login).",
+    # Phase 6: Debian and Ubuntu name it ssh.service.
+    ("ssh.service", ("start", "restart", "enable")):
+        "This lets other computers log in to this one over the network (remote login).",
+    ("ufw.service", ("stop", "restart", "disable")):
+        "This turns off the firewall, so programs on this computer can be reached from the network.",
+    ("networking.service", ("stop", "restart", "disable")):
+        "Network and internet may stop working until it is started again or the computer restarts.",
     ("firewalld.service", ("stop", "restart", "disable")):
         "This turns off the firewall, so programs on this computer can be reached from the network.",
     ("NetworkManager.service", ("stop", "restart", "disable")):

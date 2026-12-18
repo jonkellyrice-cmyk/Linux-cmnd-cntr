@@ -29,6 +29,8 @@ ALLOWED_PROGRAMS: dict[str, tuple[str, ...]] = {
     "rpm-ostree": ("/usr/bin/rpm-ostree",),
     "flatpak": ("/usr/bin/flatpak",),
     "nvidia-smi": ("/usr/bin/nvidia-smi",),
+    # Phase 6: PackageKit's client, for package-based systems (Fedora, Ubuntu, Debian).
+    "pkcon": ("/usr/bin/pkcon",),
 }
 
 # Variables copied from the parent environment if present. Nothing else is.
