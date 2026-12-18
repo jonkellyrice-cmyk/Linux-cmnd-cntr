@@ -54,6 +54,26 @@ not by hiding buttons. Programs are run from fixed, root-owned paths with argume
 is ever used, so nothing typed into the app can become a command. See
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
+## Self-Test (Phase 7)
+
+Press **Self-Test** (next to the search box at the top of the window) or **Ctrl+T**. It starts at
+once and runs every check in order, with a progress bar: the app itself, its connections to the
+system (system bus, Polkit, the programs it uses, gamepad support), every read-only operation, the
+preview of every operation that could change something, and the safety rules. When it finishes,
+press **Copy report** and paste it anywhere. The report is Markdown: a one-line verdict, the counts,
+a table per section with the time each check took, then each problem with the reason and the
+program's own output, and the slowest checks.
+
+It changes nothing: changing operations are only previewed (it does go online, to look for updates
+and read the Flathub catalogue). The report leaves out programs' ordinary output, and hides your
+user name, home folder, computer name, network addresses, disk serials and machine IDs. Each check
+is noted in the app's activity log. Each finished report is also saved,
+readable only by you, to `~/.local/state/linux-command-center/self-tests/`. From a terminal:
+`python3 -m lcc --self-test` prints the report (exit code 1 if anything failed).
+
+It cannot check what only a person can: the Polkit password prompts, and actually running a change.
+The report lists these at the end.
+
 ## Maintenance (Phase 3)
 
 ```

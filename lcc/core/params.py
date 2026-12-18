@@ -102,3 +102,18 @@ class ParamSchema:
 
 
 NO_PARAMS = ParamSchema()
+
+
+def first_values(schema: "ParamSchema", offered: dict) -> tuple[dict | None, str]:
+    """Phase 7 self-test: the first value for each parameter, from the list the operation offers,
+    or else a fixed list's own first value. Returns (values, "") or (None, label of the missing one)."""
+    values = {}
+    for p in schema.params:
+        items = offered.get(p.name) or []
+        if items:
+            values[p.name] = items[0][0]
+        elif isinstance(p, Choice) and p.choices:
+            values[p.name] = p.choices[0]
+        else:
+            return None, p.label
+    return values, ""

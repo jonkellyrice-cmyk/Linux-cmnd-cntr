@@ -19,6 +19,7 @@ lcc/backends/    exec (allowlisted programs), dbus (read-only client), procfs (/
                  systemd_control (Phase 4: five fixed systemd requests, authorised by Polkit)
 lcc/platform/    os-release and hardware detection; the Context passed to runners;
                  profiles (Phase 6: which family of Linux, and which system-update tool applies)
+lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --self-test)
 ```
 
 ## Rules the code enforces
@@ -133,6 +134,23 @@ lcc/platform/    os-release and hardware detection; the Context passed to runner
     services (PackageKit, `dnf-*`, `dnf5-*`, `apt-daily*`, unattended-upgrades, snapd, fwupd), AppArmor
     and `gdm3` are protected from Advanced Mode; Debian/Ubuntu's `ssh`, `ufw` (stop, disable) and
     `networking` get the same warnings as their Fedora counterparts.
+17. **The self-test only looks (Phase 7).** `lcc/selftest` runs every read-only operation through
+    `OperationService.run`, checks the system bus, Polkit and the allowlisted programs with the
+    read-only client and `available()`, and for each Low–High operation that has a preview calls
+    `OperationService.check_preview`: the operation's list, its preview and its target fingerprint
+    (read twice), and nothing else. **This is wider reading than before:** in any session, the
+    read-only one included, the self-test reads what Maintenance and Advanced Mode would read (the
+    service list, installed apps, the Flathub catalogue, a service's state), and it goes online to do
+    so. `check_preview` picks the first value offered itself (callers cannot pass values), refuses
+    read-only and destructive operations, writes each check to the activity log as "preview only,
+    nothing changed", and **never creates a confirmation token**, so nothing it returns can be
+    confirmed. `options()` still keeps to the session's limit. Every Moderate and High operation is
+    asked to run once, with the first values offered and no token, to show the service refuses it;
+    the report says which rule refused it (the confirmation rule, or this session's limit). Low
+    operations are not asked, because they run without a confirmation. The report leaves out
+    programs' ordinary output, and removes the home folder, user name, computer name and domain,
+    MAC and IP addresses, disk serials, UUIDs and machine IDs before it is shown, copied or saved.
+    Reports are saved readable by the owner only; a stopped run is not saved.
 
 ## Privileged work
 
