@@ -8,7 +8,8 @@ summaries. The commands used are available under **Technical details**, but you 
 The reference platform is **Bazzite (KDE Plasma, NVIDIA)**. Phase 6 added support for Fedora Atomic,
 Fedora, Ubuntu and Debian (see “Supported systems”).
 
-> **Status: Phase 6, read-only by default.** Started normally, this version only *looks* at your
+> **Status: Phases 0–7 and packaging built; not yet tested on a real Bazzite system. Read-only by
+> default.** Started normally, this version only *looks* at your
 > computer. Maintenance (apps, system update and rollback) needs `--enable-maintenance`; managing
 > system services needs Advanced Mode (`--advanced`). Every change is previewed and confirmed first,
 > and the system asks for permission itself. Phases 3 and 4 have **not yet been tested on a real
@@ -26,8 +27,7 @@ Fedora, Ubuntu and Debian (see “Supported systems”).
 | Processes | Show Running Programs · What's Using My Computer? |
 | Network | Show Network Adapters · Show IP Addresses · Show DNS Settings · Check Internet Connection |
 | System | About This Computer · Show Uptime · Show System Versions · Show Recent Warnings · Show Failed Services · Show Logs for a Service |
-| Software | Show Installed Apps · Check for Updates · Show App Details |
-
+| Software | Show Installed Apps · Check for Updates · Show App Details · Check for System Package Updates |
 | Advanced (Phase 4, Advanced Mode only) | Start a Service · Stop a Service · Restart a Service · Start a Service at Startup · Don't Start a Service at Startup |
 | Maintenance (Phase 3, off by default) | Update Apps · Install an App · Remove an App · Update the System · Roll Back the System · Clean Up Package Lists |
 
@@ -66,10 +66,13 @@ program's own output, and the slowest checks.
 
 It changes nothing: changing operations are only previewed (it does go online, to look for updates
 and read the Flathub catalogue). The report leaves out programs' ordinary output, and hides your
-user name, home folder, computer name, network addresses, disk serials and machine IDs. Each check
-is noted in the app's activity log. Each finished report is also saved,
+user name, your account's real name, home folder, computer name, network and search domains,
+network addresses, disk serials, drive and machine IDs. The checks that run an operation or a
+preview are noted in the app's activity log; the checks of libraries, the system bus and programs
+are not. Each finished report is also saved,
 readable only by you, to `~/.local/state/linux-command-center/self-tests/`. From a terminal:
-`python3 -m lcc --self-test` prints the report (exit code 1 if anything failed).
+`python3 -m lcc --self-test` prints the report (exit code 0 if nothing failed, 1 if something did,
+2 if the self-test itself crashed).
 
 It cannot check what only a person can: the Polkit password prompts, and actually running a change.
 The report lists these at the end.
@@ -194,7 +197,7 @@ operations (there are none).
 
 **Building the RPM:** `make -f .copr/Makefile srpm outdir=out && rpmbuild --rebuild out/*.src.rpm`
 on Fedora, or start the *Build RPM* workflow on GitHub (it runs only when started by hand, builds on
-Fedora 41 and 42, installs the package in a throwaway container, runs its self-test, and keeps the
+the newest Fedora release and Fedora 44, installs the package in a throwaway container, runs its self-test, and keeps the
 RPM as a download on the run's page; it publishes no release and uploads nothing to COPR. On a
 public repository anyone signed in to GitHub can download that file).
 
@@ -220,8 +223,11 @@ documented output format. They are not yet captured from a real Bazzite machine.
 
 A gamepad works too: the D-pad or left stick moves between operations, D-pad left/right
 changes a choice in a list, A (✕) runs one, X (▢) searches, Y (△) adds or removes a favourite,
-B (○) goes back, and LB/RB switch category. It needs the SDL3 library; without it the app
-simply runs without gamepad support. Saving an export needs a mouse or keyboard (the file
+B (○) goes back, and LB/RB switch category. Up from the search box reaches **Self-Test**; in
+the Self-Test window the D-pad moves between Stop, Close and Copy report, A presses one and B
+closes it. It needs the SDL3 library; without it the app simply runs without gamepad support.
+With Steam running, Steam's virtual controller may be seen as well as the real one; both move
+the same focus. The app asks SDL not to change controller lights. Saving an export needs a mouse or keyboard (the file
 dialog does not take gamepad input).
 
 See [`docs/accessibility.md`](docs/accessibility.md) for keyboard use and what has been checked.
