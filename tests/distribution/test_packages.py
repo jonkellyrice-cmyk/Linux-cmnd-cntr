@@ -209,6 +209,18 @@ class BuildWorkflow(unittest.TestCase):
         for forbidden in ("contents: write", "gh release", "copr-cli", "secrets."):
             self.assertNotIn(forbidden, text)
 
+    def test_rpm_build_installs_everything_the_recipe_needs(self):  # audit 2026-12-27
+        text = (ROOT / ".github/workflows/build-rpm.yml").read_text()
+        install = re.search(r"dnf -y install git make (.*?)\n\n", text, re.S).group(1).split()
+        needed = re.findall(r"(?m)^BuildRequires:\s*(\S+)", SPEC)
+        self.assertTrue(needed)
+        self.assertEqual([n for n in needed if n not in install], [])
+
+    def test_rpm_build_targets_a_current_fedora(self):
+        text = (ROOT / ".github/workflows/build-rpm.yml").read_text()
+        versions = re.search(r"fedora: \[(.*?)\]", text).group(1)
+        self.assertIn('"latest"', versions)
+
     def test_rpm_build_tells_a_crash_from_problems(self):
         text = (ROOT / ".github/workflows/build-rpm.yml").read_text()
         self.assertIn('[ "$code" -eq 0 ] || [ "$code" -eq 1 ]', text)

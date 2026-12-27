@@ -1,8 +1,9 @@
 """Gamepad navigation for the main window: Qt timer for the driver, focus gating, commands.
 
-The driver only polls while the window is the active window and no modal dialog
-or popup is open. Commands only move focus, change category or search, or press
-a Run button; everything a button press runs still goes through OperationService.
+The driver only polls while the window, its confirmation dialog or its Self-Test window
+is in front and no other dialog or popup is open. Commands move focus, change category
+or search, change a list's value, toggle a favourite, or press the focused button;
+everything a button press runs still goes through OperationService.
 """
 from __future__ import annotations
 
@@ -86,14 +87,16 @@ class GamepadNavigator(QObject):
 
     def context(self):
         """'main' while the window may take gamepad input, 'confirm' while the window's own
-        confirmation dialog is open (Phase 3), otherwise None."""
+        confirmation dialog is open (Phase 3), 'selftest' while the Self-Test window is in
+        front, otherwise None."""
         w = self.window
         if self.closed or not w.isVisible():
             return None
-        dialog = getattr(w, "confirm_dialog", None)
-        if dialog is not None and dialog.isVisible() and QApplication.activeModalWidget() is dialog \
-                and QApplication.activePopupWidget() is None:
-            return "confirm"
+        for name, attr in (("confirm", "confirm_dialog"), ("selftest", "self_test_dialog")):
+            dialog = getattr(w, attr, None)
+            if dialog is not None and dialog.isVisible() and QApplication.activePopupWidget() is None \
+                    and (QApplication.activeModalWidget() is dialog or QApplication.activeWindow() is dialog):
+                return name
         if not w.isActiveWindow():
             return None
         if QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None:
@@ -116,7 +119,8 @@ class GamepadNavigator(QObject):
     # -- commands --------------------------------------------------------------
 
     def targets(self) -> list:
-        """Focusable stops, top to bottom: each card's choice pickers, then its Run button."""
+        """Focusable stops, top to bottom: each card's choice pickers, then its Run button.
+        Above them: the search box, and above that the Self-Test button."""
         out = []
         for card in self.window.visible_cards():
             out += [w for w in getattr(card, "param_widgets", {}).values() if w.isEnabled()]
@@ -137,7 +141,9 @@ class GamepadNavigator(QObject):
             QTimer.singleShot(0, lambda: self.focus_target(button) if button.isVisible() else None)
             return
         button.setFocus()
-        self.window.card_scroll.ensureWidgetVisible(self.card_of(button) or button.parentWidget())
+        card = self.card_of(button)
+        if card is not None:  # the Self-Test button sits above the list, always in view
+            self.window.card_scroll.ensureWidgetVisible(card)
 
     def dispatch(self, command: str) -> None:
         w = self.window
@@ -147,6 +153,9 @@ class GamepadNavigator(QObject):
         focused = QApplication.focusWidget()
         if self.context() == "confirm":
             self.dispatch_confirm(command, focused)
+            return
+        if self.context() == "selftest":
+            self.dispatch_buttons(w.self_test_dialog, command, focused)
             return
         targets = self.targets()
         if command == "focus_search":
@@ -167,6 +176,8 @@ class GamepadNavigator(QObject):
             w.sidebar.setCurrentRow((w.sidebar.currentRow() + step) % count)
             if targets := self.targets():
                 self.focus_target(targets[0])
+        elif command == "confirm" and focused is getattr(w, "self_test_button", None):
+            focused.click()
         elif command == "confirm":
             if focused in targets and hasattr(focused, "click"):
                 focused.click()
@@ -186,6 +197,11 @@ class GamepadNavigator(QObject):
             card = self.card_of(focused)
             if card is not None and focused in targets:
                 card.star.toggle()
+        elif command == "up" and focused is w.search and getattr(w, "self_test_button", None) is not None:
+            w.self_test_button.setFocus()
+        elif command in ("up", "down") and focused is getattr(w, "self_test_button", None):
+            if command == "down":
+                w.search.setFocus()
         elif command in ("up", "down"):
             if not targets:
                 return
@@ -203,15 +219,19 @@ class GamepadNavigator(QObject):
     def dispatch_confirm(self, command: str, focused) -> None:
         """Phase 3: in the confirmation dialog, move between Cancel and Confirm, press the
         focused one, or cancel with Back. Nothing here confirms without a deliberate press."""
-        dialog = self.window.confirm_dialog
+        self.dispatch_buttons(self.window.confirm_dialog, command, focused)
+
+    @staticmethod
+    def dispatch_buttons(dialog, command: str, focused) -> None:
+        """In a dialog: move between its buttons, press the focused one, or close it with Back."""
         buttons = dialog.buttons()
         if command == "back":
             dialog.reject()
         elif command == "confirm":
-            if focused in buttons:
+            if focused in buttons and focused.isEnabled():
                 focused.click()
             else:
-                buttons[0].setFocus()
+                next(b for b in buttons if b.isEnabled()).setFocus()
         elif command in ("left", "right", "up", "down"):
             stops = [b for b in buttons if b.isEnabled()]
             index = stops.index(focused) if focused in stops else 0

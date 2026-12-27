@@ -316,7 +316,8 @@ def facts(context, service) -> list[tuple[str, str]]:
 
 
 def personal_values(platform=None) -> dict[str, str]:
-    """Values the report hides: home folder, user name, computer name and its domain. A computer
+    """Values the report hides: home folder, user name, the account's real name, computer name,
+    its domain and the DNS search domains. A computer
     name that is just the system's name (Fedora's default host name is "fedora") is kept, or
     "Fedora Linux" itself would be hidden."""
     out = {}
@@ -331,6 +332,24 @@ def personal_values(platform=None) -> dict[str, str]:
     if platform is not None:
         for text in (platform.os_id, platform.os_name, getattr(platform, "family", None) and platform.family.value):
             system_words.update(w.lower() for w in str(text or "").replace("-", " ").split())
+    try:  # the account's real name, whole and each part ("Ada Lovelace", "Ada", "Lovelace")
+        import pwd
+        real = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
+    except (ImportError, KeyError, OSError):
+        real = ""
+    for value in [real] + real.split():
+        if len(value) >= 3 and value.lower() not in system_words:
+            out.setdefault(value, "[name]")
+    try:  # DNS search domains (often a company's or a home router's name)
+        resolv = Path("/etc/resolv.conf").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        resolv = ""
+    for line in resolv.splitlines():
+        parts = line.split("#", 1)[0].split()
+        if parts and parts[0] in ("search", "domain"):
+            for value in parts[1:]:
+                if value not in (".", "localdomain", "local", "lan", "home", "home.arpa"):
+                    out.setdefault(value, "[network domain]")
     node = os.uname().nodename
     host, _dot, domain = node.partition(".")
     for value, label in ((node, "[computer name]"), (host, "[computer name]"), (domain, "[network domain]")):

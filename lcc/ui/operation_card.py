@@ -1,6 +1,8 @@
 """A card describing one operation, with its safety badge and a Run button."""
 from __future__ import annotations
 
+import time
+
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSpinBox,
                                QToolButton, QVBoxLayout)
@@ -17,6 +19,7 @@ class OperationCard(QFrame):
     def __init__(self, op: Operation, parent=None) -> None:
         super().__init__(parent)
         self.op = op
+        self._choices_read_at: float | None = None
         self.setFrameShape(QFrame.StyledPanel)
         self.setObjectName("operationCard")
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
@@ -121,10 +124,15 @@ class OperationCard(QFrame):
 
     # -- Phase 2: parameters and favourites --------------------------------------
 
+    RETRY_S = 60.0  # a list that could not be read is read again at most this often
+
     def needs_choices(self) -> bool:
+        if self._choices_read_at is not None and time.monotonic() - self._choices_read_at < self.RETRY_S:
+            return False
         return any(isinstance(w, QComboBox) and not w.isEnabled() for w in self.param_widgets.values())
 
     def set_choices(self, choices: dict, message: str = "") -> None:
+        self._choices_read_at = time.monotonic()
         for name, w in self.param_widgets.items():
             if not isinstance(w, QComboBox) or (name not in choices and w.isEnabled()):
                 continue

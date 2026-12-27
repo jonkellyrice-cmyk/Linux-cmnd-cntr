@@ -49,6 +49,7 @@ _IPV6 = re.compile(r"(?<![\w:])(?:(?:[0-9A-Fa-f]{1,4}:){1,7}:(?:[0-9A-Fa-f]{1,4}
 
 _UUID = re.compile(r"\b[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}\b")
 _HEX_ID = re.compile(r"\b[0-9a-fA-F]{32}\b")  # machine id, boot id
+_WWN = re.compile(r"\b(?:0x|eui\.|naa\.|nvme\.)[0-9a-fA-F]{12,}\b")  # a drive's world-wide name
 _SERIAL = re.compile(r"(?i)(\bserial(?:[ _]?number)?\b[\"']?\s*[:=]\s*[\"']?)([^\s\"',}|]+)")
 _REMOVABLE = re.compile(r"/run/media/[^/\s\"']+/[^\s\"',|]+")
 
@@ -64,6 +65,7 @@ def redact(text: str, secrets: dict[str, str]) -> str:
     text = _SERIAL.sub(lambda m: m.group(1) + "[serial]", text)
     text = _UUID.sub("[id]", text)
     text = _HEX_ID.sub("[id]", text)
+    text = _WWN.sub("[id]", text)
     text = _MAC.sub("[hardware address]", text)
     text = _IPV4.sub(lambda m: m.group(0) if m.group(0).startswith("127.") else "[IP address]", text)
     text = _IPV6.sub(lambda m: m.group(0) if m.group(0) == "::1" else "[IP address]", text)

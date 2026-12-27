@@ -6,7 +6,7 @@ import time
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
-                               QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget)
 
 from lcc.core.model import Result, RiskLevel, Status
 from lcc.core.prefs import MemoryPrefsStore, PrefsStore
@@ -119,6 +119,7 @@ class MainWindow(QMainWindow):
         self.cards: dict[str, OperationCard] = {}
         self.running: set[str] = set()
         self.confirm_dialog: ConfirmDialog | None = None  # Phase 3: at most one open
+        self._previewing: str | None = None  # the operation whose preview is being made
         self._preview_params: dict[str, dict] = {}
         self.pool = QThreadPool(self)
         self.setWindowTitle(APP_TITLE)
@@ -215,6 +216,8 @@ class MainWindow(QMainWindow):
         driver = self.gamepad.driver
         if driver is None:
             return False, 0, "the SDL3 library could not be loaded, or gamepad support was not started"
+        if getattr(driver, "failed", False):
+            return False, 0, "gamepad support stopped after an error from the SDL3 library"
         return True, len(getattr(driver.backend, "gamepads", {}) or {}), ""
 
     # -- catalogue ------------------------------------------------------------
@@ -272,7 +275,8 @@ class MainWindow(QMainWindow):
     # -- running --------------------------------------------------------------
 
     def run_operation(self, op_id: str) -> None:
-        if op_id in self.running or self.confirm_dialog is not None:
+        # One preview or confirmation at a time: a second would open a second confirmation.
+        if op_id in self.running or self.confirm_dialog is not None or self._previewing is not None:
             return
         op = self.registry.get(op_id)
         card = self.cards.get(op_id)
@@ -284,6 +288,7 @@ class MainWindow(QMainWindow):
         if CONFIRM_AT <= op.risk <= self.service.max_risk:
             self.result_view.show_running(f"Preview: {op.title}")
             job = _PreviewJob(self.service, op_id, params)
+            self._previewing = op_id
             self._preview_params[op_id] = params
             job.signals.previewed.connect(self._previewed)  # a bound slot, so it runs on the GUI thread
             self.pool.start(job)
@@ -307,6 +312,7 @@ class MainWindow(QMainWindow):
     def _previewed(self, op_id: str, result: Result, token: str) -> None:
         op = self.registry.get(op_id)
         params = self._preview_params.pop(op_id, {})
+        self._previewing = None
         if not token:
             self._set_running(op_id, False)
             self.result_view.show_result(f"{op.title} (preview)", Result(
@@ -317,7 +323,8 @@ class MainWindow(QMainWindow):
 
         def done(code: int) -> None:
             typed = dialog.typed_text()
-            self.confirm_dialog = None
+            if self.confirm_dialog is dialog:
+                self.confirm_dialog = None
             dialog.deleteLater()
             if code == ConfirmDialog.Accepted:
                 self._start_run(op_id, params, token, typed)
@@ -359,7 +366,29 @@ class MainWindow(QMainWindow):
         if op_id in self.cards:
             self.cards[op_id].set_choices(choices, message)
 
+    def changes_running(self) -> list[str]:
+        """Titles of operations that change something and have not finished."""
+        return [self.registry.get(i).title for i in sorted(self.running)
+                if self.registry.get(i).risk >= RiskLevel.LOW and i != self._previewing
+                and not (self.confirm_dialog is not None and self.confirm_dialog.op.id == i)]
+
+    def ask_to_close(self, titles: list[str]) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Warning, APP_TITLE,
+                          f"“{titles[0]}” is still running." if len(titles) == 1 else
+                          f"{len(titles)} changes are still running.", parent=self)
+        box.setInformativeText("If you close the window, the change carries on in the background and the "
+                               "app ends when it has finished. You will not see its result.")
+        keep = box.addButton("Keep the Window Open", QMessageBox.ButtonRole.RejectRole)
+        box.addButton("Close Anyway", QMessageBox.ButtonRole.AcceptRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        return box.clickedButton() is not keep
+
     def closeEvent(self, event) -> None:  # noqa: N802 - Qt name
+        titles = self.changes_running()
+        if titles and not self.ask_to_close(titles):
+            event.ignore()
+            return
         if self.self_test_dialog is not None and not self.self_test_dialog.is_finished:
             self.self_test_dialog.request_stop()
         self.gamepad.close()

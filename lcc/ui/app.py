@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 from PySide6.QtCore import QTimer
@@ -62,4 +63,11 @@ def main(argv: list[str] | None = None) -> int:
                         prefs_store=PrefsStore())
     window.show()
     QTimer.singleShot(0, window.gamepad.start)
-    return app.exec()
+    code = app.exec()
+    if not window.changes_running():
+        # Only reads may still be running (they stop within two minutes); they would keep the
+        # closed app alive unseen, so end now. Settings and the activity log are already written.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(code)
+    return code  # a change carries on; the app ends when it has finished (the window said so)

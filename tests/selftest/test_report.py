@@ -6,6 +6,9 @@ from lcc.selftest.report import FAILED, NOT_HERE, UNKNOWN, WARN, WORKS, Check, R
 class Redaction(unittest.TestCase):
     SECRETS = {"/home/alice": "~", "alice": "[user]", "alices-pc": "[computer name]"}
 
+    def test_drive_world_wide_names(self):  # audit 2026-12-27
+        self.assertEqual(redact("wwn 0x5002538e40a1b2c3, naa.5000c500a1b2c3d4", {}), "wwn [id], [id]")
+
     def test_personal_values(self):
         text = redact("Log in /home/alice/x by alice on ALICES-PC", self.SECRETS)
         self.assertEqual(text, "Log in ~/x by [user] on [computer name]")

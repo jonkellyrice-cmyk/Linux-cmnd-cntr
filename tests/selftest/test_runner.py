@@ -289,6 +289,18 @@ class Privacy(unittest.TestCase):
         self.assertEqual(values["example.org"], "[network domain]")
         self.assertEqual(values["al"], "[user]")
 
+    def test_real_name_and_search_domains_are_hidden(self):  # audit 2026-12-27
+        import pwd
+        entry = mock.Mock(pw_gecos="Ada Lovelace,,,")
+        resolv = "nameserver 192.168.1.1\nsearch corp.example.com lan\n"
+        with mock.patch.object(pwd, "getpwuid", return_value=entry), \
+                mock.patch("pathlib.Path.read_text", return_value=resolv):
+            values = runner.personal_values()
+        self.assertEqual(values["Ada Lovelace"], "[name]")
+        self.assertEqual(values["Lovelace"], "[name]")
+        self.assertEqual(values["corp.example.com"], "[network domain]")
+        self.assertNotIn("lan", values)
+
     def test_program_output_is_left_out_unless_it_is_an_error(self):
         unclear = Result(Status.UNKNOWN, "The output could not be understood.", technical="lsblk -J",
                          raw_output='{"serial": "S3X"}')

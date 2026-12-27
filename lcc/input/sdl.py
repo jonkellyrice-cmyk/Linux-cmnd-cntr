@@ -1,12 +1,25 @@
 """Read gamepads through the system's SDL3 library (ctypes). Input only: SDL opens no windows.
 
-Ported from yafti-gtk's SDLGamepad (GPL-3.0). It only reads button and stick
-state; it never sends rumble, LED or other output to a device.
+Ported from yafti-gtk's SDLGamepad (GPL-3.0). It only reads button and stick state and
+never asks for rumble. It also tells SDL not to change player or home lights and not to
+switch PlayStation controllers to their extended reports (OUTPUT_HINTS). SDL's own
+drivers may still send a controller its usual setup message when it is opened, as every
+SDL game does. With Steam running, Steam's virtual controller can be seen as well as the
+real one; both move the same focus.
 """
 from __future__ import annotations
 
 import ctypes
 import ctypes.util
+
+
+OUTPUT_HINTS = {
+    b"SDL_JOYSTICK_ENHANCED_REPORTS": b"0",
+    b"SDL_JOYSTICK_HIDAPI_PS5_PLAYER_LED": b"0",
+    b"SDL_JOYSTICK_HIDAPI_SWITCH_HOME_LED": b"0",
+    b"SDL_JOYSTICK_HIDAPI_SWITCH_PLAYER_LED": b"0",
+    b"SDL_JOYSTICK_HIDAPI_JOYCON_HOME_LED": b"0",
+}
 
 
 class SDLGamepad:
@@ -52,6 +65,8 @@ class SDLGamepad:
             return
         # The app decides when to poll; SDL has no window of its own to track focus.
         self.sdl.SDL_SetHint(b"SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", b"1")
+        for name, value in OUTPUT_HINTS.items():
+            self.sdl.SDL_SetHint(name, value)
         if not self.sdl.SDL_InitSubSystem(self.INIT_GAMEPAD):
             error = self.sdl.SDL_GetError()
             self.sdl.SDL_QuitSubSystem(self.INIT_GAMEPAD)
