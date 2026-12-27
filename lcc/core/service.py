@@ -59,7 +59,7 @@ class _Pending:
     op_id: str
     params: dict
     fingerprint: str | None
-    created: float
+    created: float  # time.monotonic(): a change of the clock neither stretches nor ends a confirmation
     phrase: str | None = None  # Phase 5: what the person must type, for destructive operations
 
 
@@ -124,7 +124,7 @@ class OperationService:
             return Result(Status.FAILED, "No confirmation text could be made for this target."), ""
         token = secrets.token_urlsafe(16)
         with self._lock:
-            now = time.time()
+            now = time.monotonic()
             self._pending = {k: p for k, p in self._pending.items() if now - p.created < CONFIRMATION_TTL_S}
             self._pending[token] = _Pending(op.id, values, fingerprint, now, phrase)
         return result, token
@@ -205,6 +205,8 @@ class OperationService:
         try:
             op = self.registry.get(op_id)
         except RegistryError as exc:
+            self.audit.record(Receipt(str(op_id), dict(params or {}), RiskLevel.READ_ONLY, started, time.time(),
+                                      Status.FAILED, str(exc), refused=True, extra={"unknown_operation": True}))
             raise OperationRefused(str(exc)) from None
 
         def refuse(reason: str) -> None:
@@ -230,7 +232,7 @@ class OperationService:
             if pending.op_id != op.id or pending.params != values:
                 refuse("The confirmation was for something else. Preview it again.")
             ttl = DESTRUCTIVE_TTL_S if op.risk >= RiskLevel.DESTRUCTIVE else CONFIRMATION_TTL_S
-            if time.time() - pending.created >= ttl:
+            if time.monotonic() - pending.created >= ttl:
                 refuse(f"The preview is more than {ttl // 60} minutes old. Preview it again.")
             if op.risk >= RiskLevel.DESTRUCTIVE:
                 if op.fingerprint is None or pending.fingerprint is None:
@@ -243,7 +245,9 @@ class OperationService:
                 except Exception:  # noqa: BLE001
                     return False
 
-            if op.fingerprint is not None and not target_unchanged():
+            if op.fingerprint is None:  # the registry already insists; never rely on that alone
+                refuse("This operation cannot check its target, so it will not run.")
+            if not target_unchanged():
                 refuse("Something changed since the preview, so nothing was done. Preview it again.")
             if op.risk >= RiskLevel.DESTRUCTIVE:
                 gate = getattr(self.context, "fresh_auth", None)
@@ -254,7 +258,7 @@ class OperationService:
                 if ok is not True:
                     refuse(f"The administrator password was not confirmed ({why}), so nothing was done.")
                 # The password prompt can stay open for minutes: check the time and the target once more.
-                if time.time() - pending.created >= ttl:
+                if time.monotonic() - pending.created >= ttl:
                     refuse(f"The preview is more than {ttl // 60} minutes old. Preview it again.")
                 if not target_unchanged():
                     refuse("Something changed while waiting for the password, so nothing was done.")
@@ -281,7 +285,9 @@ class OperationService:
                           extra=({"confirmed": True, "typed_confirmation": True, "fresh_authentication": True}
                                  if op.risk >= RiskLevel.DESTRUCTIVE else
                                  {"confirmed": True} if op.risk >= CONFIRM_AT else {}))
-        self.audit.record(receipt)
+        if not self.audit.record(receipt) and op.risk >= RiskLevel.LOW:
+            result = Result(result.status, result.summary + " (This could not be written to the activity log.)",
+                            result.sections, result.technical, result.raw_output)
         return result, receipt
 
     def options(self, op_id: str) -> tuple[dict[str, list[tuple[str, str]]], str]:

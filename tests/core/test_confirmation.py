@@ -69,10 +69,24 @@ class Confirmation(unittest.TestCase):
 
     def test_expired_token_is_refused(self):
         _, token = self.svc.preview("m.change", {"n": 2})
-        with mock.patch.object(service_module.time, "time", return_value=time.time() + 601):
+        with mock.patch.object(service_module.time, "monotonic", return_value=time.monotonic() + 601):
             with self.assertRaisesRegex(OperationRefused, "10 minutes"):
                 self.svc.run("m.change", {"n": 2}, confirmation=token)
         self.assertEqual(self.calls, [])
+
+    def test_setting_the_clock_back_does_not_keep_a_token_alive(self):  # audit 2026-12-27
+        with mock.patch.object(service_module.time, "time", return_value=0.0):  # wall clock jumps back
+            _, token = self.svc.preview("m.change", {"n": 2})
+        with mock.patch.object(service_module.time, "monotonic", return_value=time.monotonic() + 601):
+            with self.assertRaisesRegex(OperationRefused, "10 minutes"):
+                self.svc.run("m.change", {"n": 2}, confirmation=token)
+
+    def test_unknown_operation_refusal_is_audited(self):
+        with self.assertRaises(OperationRefused):
+            self.svc.run("no.such_thing", {})
+        last = self.audit.receipts[-1]
+        self.assertTrue(last.refused)
+        self.assertEqual(last.operation_id, "no.such_thing")
 
     def test_failed_preview_gives_no_token(self):
         self.preview_status = Status.UNSUPPORTED

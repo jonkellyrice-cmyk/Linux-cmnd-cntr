@@ -44,7 +44,8 @@ class SelfTestButton(unittest.TestCase):
                                (Effect.READS_SYSTEM_STATE,), lambda p, c: Result(Status.OK, "fine")))
         reg.register(Operation("demo.write", "Demo Write", Category.SYSTEM, "s", RiskLevel.MODERATE,
                                (Effect.CHANGES_SERVICES,), lambda p, c: self.ran.append(1) or Result(Status.OK, "x"),
-                               reversible=Reversibility.NONE, preview=lambda p, c: Result(Status.OK, "would")))
+                               reversible=Reversibility.NONE, preview=lambda p, c: Result(Status.OK, "would"),
+                               fingerprint=lambda p, c: "same"))
         self.service = OperationService(reg, Context(), NullAuditLog(), max_risk=RiskLevel.MODERATE)
         self.win = MainWindow(reg, self.service)
         self.win.show()

@@ -36,7 +36,8 @@ class Smoke(unittest.TestCase):
         reg.register(Operation("demo.write", "Demo Write", Category.SYSTEM, "Would change something (refused).",
                                RiskLevel.MODERATE, (Effect.READS_SYSTEM_STATE,),
                                lambda p, c: Result(Status.OK, "should never run"),
-                               reversible=Reversibility.NONE, preview=lambda p, c: Result(Status.OK, "p")))
+                               reversible=Reversibility.NONE, preview=lambda p, c: Result(Status.OK, "p"),
+                               fingerprint=lambda p, c: "same"))
         # Phase 3: the app's default session is read-only, so the moderate demo op is refused.
         self.service = OperationService(reg, None, NullAuditLog(), max_risk=RiskLevel.READ_ONLY)
         self.win = MainWindow(reg, self.service)

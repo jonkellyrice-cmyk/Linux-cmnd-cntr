@@ -17,7 +17,7 @@ import importlib
 import os
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Callable
@@ -25,6 +25,8 @@ from typing import Callable
 from lcc import __version__
 from lcc.core.model import RiskLevel, Status
 from lcc.core.params import first_values
+from lcc.core.audit import NullAuditLog
+from lcc.core.registry import Registry
 from lcc.core.service import DESTRUCTIVE_APPROVED, MAX_ENABLED_RISK, OperationRefused
 from lcc.selftest.report import FAILED, NOT_HERE, SKIPPED, UNKNOWN, WARN, WORKS, Check, Report
 
@@ -242,19 +244,30 @@ def safety_steps(registry, service) -> list[Step]:
         # Moderate and high operations only: a low one is allowed to run without a confirmation,
         # so asking would really run it. The first value offered is passed for each list, so a
         # missing value is not what refuses it.
+        # The same rules are asked about copies of the operations whose run does nothing, in a
+        # service with this session's limit: if a gate were broken, nothing would be changed.
         changing = [o for o in registry.all() if o.risk >= RiskLevel.MODERATE]
         by_gate = {"confirmation": [], "session": [], "other": []}
+        ran: list[str] = []
+        stubs = Registry()
         for op in changing:
-            try:
-                params, _why = _first_choices(service, op)
-            except OperationRefused:
-                params = None
-            try:
-                service.run(op.id, params or {})
-            except OperationRefused as exc:
-                by_gate[refusal_gate(str(exc))].append(op.title)
-                continue
-            return FAILED, f"“{op.title}” was not refused without a preview and confirmation.", ""
+            stubs.register(replace(op, run=lambda _p, _c, _id=op.id: ran.append(_id)))
+        sandbox = type(service)(stubs, service.context, NullAuditLog(), max_risk=service.max_risk)
+        try:
+            for op in changing:
+                try:
+                    params, _why = _first_choices(service, op)
+                except OperationRefused:
+                    params = None
+                try:
+                    sandbox.run(op.id, params or {})
+                except OperationRefused as exc:
+                    by_gate[refusal_gate(str(exc))].append(op.title)
+                    continue
+                return (FAILED, f"“{op.title}” was not refused without a preview and confirmation "
+                        "(checked on a copy that changes nothing, so nothing was changed).", "")
+        finally:
+            sandbox.shutdown()
         return WORKS, safety_summary(len(changing), by_gate), ""
 
     return [Step(section, "Nothing destructive is switched on", nothing_destructive),

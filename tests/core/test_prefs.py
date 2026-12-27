@@ -37,6 +37,10 @@ class PrefsParsing(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(parse_prefs(text, KNOWN), Prefs())
 
+    def test_deeply_nested_or_huge_file_gives_empty_prefs(self):  # audit 2026-12-27
+        for text in ("[" * 200000, '{"favourites": [' + '"x",' * 100000 + '"x"]}'):
+            self.assertEqual(parse_prefs(text, {"x"}), Prefs((), ()))
+
     def test_file_cannot_add_fields_or_operations(self):
         p = parse_prefs('{"favourites": ["a.two"], "risk": {"a.two": 4}, "operations": [{"id": "x"}]}', KNOWN)
         self.assertEqual(p, Prefs(favourites=("a.two",)))

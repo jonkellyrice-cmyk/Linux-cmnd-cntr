@@ -93,6 +93,9 @@ class Registry:
             raise RegistryError(f"{op.id}: moderate-risk and higher operations need a preview")
         if op.risk == RiskLevel.READ_ONLY and op.reversible is not Reversibility.NOT_APPLICABLE:
             raise RegistryError(f"{op.id}: read-only operations change nothing")
+        if op.risk >= RiskLevel.MODERATE and op.fingerprint is None:
+            raise RegistryError(f"{op.id}: moderate-risk and higher operations need a fingerprint, so the "
+                                "target is checked again just before the change")
         if op.risk >= RiskLevel.HIGH and (op.fingerprint is None or not op.undo_hint):
             raise RegistryError(f"{op.id}: high-risk operations need a fingerprint and an undo hint")
         if op.risk >= RiskLevel.DESTRUCTIVE and op.confirm_phrase is None:

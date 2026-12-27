@@ -207,7 +207,57 @@ class ReviewFindings(unittest.TestCase):
 
     def test_parse_install(self):
         text = "[Unit]\nAlso=x.service\n[Install]\n# Also=y.service\nAlso=a.service b.socket\nAlias=c.service\n"
-        self.assertEqual(adv.parse_install(text), (["a.service", "b.socket"], ["c.service"]))
+        self.assertEqual(adv.parse_install(text), (["a.service", "b.socket"], ["c.service"], []))
+        self.assertEqual(adv.parse_install("[Install]\nWantedBy=multi-user.target\nRequiredBy=sddm.service\n")[2],
+                         ["multi-user.target", "sddm.service"])
+
+    def test_chains_and_other_carriers_reaching_protected_units_are_refused(self):  # audit 2026-12-27
+        f = self.fake
+        # A chain: cups is required by middle.service, which a protected unit requires.
+        f.units["middle.service"] = unit("middle.service", "active", "running", RequiredBy=["sddm.service"])
+        f.units["cups.service"]["RequiredBy"] = ["middle.service"]
+        self.assertIn("would also stop sddm.service", self.preview("stop", "cups.service").summary)
+        f.units["cups.service"]["RequiredBy"] = []
+        for key in ("RequisiteOf", "PropagatesStopTo"):
+            with self.subTest(key=key):
+                f.units["cups.service"][key] = ["sddm.service"]
+                self.assertIn("would also stop sddm.service", self.preview("stop", "cups.service").summary)
+                f.units["cups.service"][key] = []
+        # An inactive middle unit does not carry a stop further (stopping it does nothing).
+        f.units["middle.service"]["ActiveState"] = "inactive"
+        f.units["cups.service"]["RequiredBy"] = ["middle.service"]
+        self.assertIs(self.preview("stop", "cups.service").status, Status.WARNING)
+        f.units["cups.service"]["RequiredBy"] = []
+        # A start pulls in what it requires; only inactive units are really started.
+        f.units["rpm-ostreed-automatic.service"] = unit("rpm-ostreed-automatic.service")
+        f.units["bluetooth.service"]["Requires"] = ["rpm-ostreed-automatic.service"]
+        self.assertIn("would also start rpm-ostreed-automatic.service", self.preview("start", "bluetooth.service").summary)
+        f.units["rpm-ostreed-automatic.service"]["ActiveState"] = "active"
+        self.assertIs(self.preview("start", "bluetooth.service").status, Status.WARNING)
+        # ... and a unit it pulls in stops what that one conflicts with.
+        f.units["helper.service"] = unit("helper.service", Conflicts=["sddm.service"])
+        f.units["bluetooth.service"]["Requires"] = ["helper.service"]
+        self.assertIn("would stop sddm.service", self.preview("start", "bluetooth.service").summary)
+        self.assertEqual(f.changes, [])
+
+    def test_endless_chains_are_refused_not_guessed(self):
+        f = self.fake
+        for i in range(adv.MAX_FOLLOWED + 5):
+            f.units[f"c{i}.service"] = unit(f"c{i}.service", "active", "running", RequiredBy=[f"c{i + 1}.service"])
+        f.units["cups.service"]["RequiredBy"] = ["c0.service"]
+        self.assertIn("too many", self.preview("stop", "cups.service").summary)
+
+    def test_install_tying_to_protected_unit_is_refused(self):
+        path = self.fake.units["bluetooth.service"]["FragmentPath"]
+        self.fake.files.texts[path] = "[Install]\nRequiredBy=display-manager.service\n"
+        r = self.preview("enable", "bluetooth.service")
+        self.assertIs(r.status, Status.FAILED)
+        self.assertIn("start together with display-manager.service", r.summary)
+
+    def test_debug_shell_and_runtime_settings_are_left_alone(self):
+        self.assertTrue(adv.is_protected("debug-shell.service"))
+        self.fake.file_state["cups.service"] = "enabled-runtime"
+        self.assertIn("only until the next restart", self.preview("disable", "cups.service").summary)
 
     def test_no_answer_is_reported_as_unknown_with_current_state(self):  # finding 1
         from lcc.backends.systemd_control import ControlNoAnswer

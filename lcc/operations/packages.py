@@ -54,6 +54,8 @@ def parse_updates(text: str) -> list[tuple[str, str, str]]:
         if kind not in _KINDS:
             raise ValueError(f"unexpected line: {line[:80]!r}")
         rows.append((_KINDS[kind], m.group(2), m.group(3) or "—"))
+    if not seen_results:  # never "up to date" from output that said nothing
+        raise ValueError("pkcon printed no results")
     return rows
 
 

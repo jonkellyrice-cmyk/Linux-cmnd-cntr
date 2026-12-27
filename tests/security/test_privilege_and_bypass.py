@@ -341,7 +341,7 @@ class PolicyBypass(unittest.TestCase):
         svc = advanced_service(self.fake)
         try:
             _r, token = svc.preview("advanced.service_stop", {"unit": "cups.service"})
-            with mock.patch("lcc.core.service.time.time", return_value=time.time() + 601):
+            with mock.patch("lcc.core.service.time.monotonic", return_value=time.monotonic() + 601):
                 with self.assertRaises(OperationRefused):
                     svc.run("advanced.service_stop", {"unit": "cups.service"}, confirmation=token)
             self.assertEqual(self.fake.changes, [])

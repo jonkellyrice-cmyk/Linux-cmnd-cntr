@@ -82,6 +82,12 @@ class BuiltInCatalogue(unittest.TestCase):
                     self.assertIsNot(op.reversible, Reversibility.NOT_APPLICABLE)
                     self.assertTrue(op.undo_hint)
 
+    def test_moderate_operation_without_fingerprint_is_rejected(self):  # audit 2026-12-27
+        with self.assertRaisesRegex(RegistryError, "need a fingerprint"):
+            Registry().register(Operation("x.change", "X", Category.MAINTENANCE, "s", RiskLevel.MODERATE,
+                                          (Effect.CHANGES_APPS,), lambda p, c: None, reversible=Reversibility.UNDO,
+                                          preview=lambda p, c: None))
+
     def test_moderate_and_high_operations_have_preview_and_fingerprint(self):
         confirmed = [op for op in self.reg.all() if op.risk >= RiskLevel.MODERATE]
         self.assertEqual(len(confirmed), 10)

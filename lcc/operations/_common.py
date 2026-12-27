@@ -42,8 +42,12 @@ def percent(fraction: float) -> str:
 
 
 def run_program(ctx, name: str, args: Sequence[str], parse: Callable[[ExecResult], Result],
-                timeout: float = 15, nonzero_ok: bool = False) -> Result:
-    """Run an allowlisted program and parse its output; failures become honest results."""
+                timeout: float = 15, nonzero_ok: bool = False, changes: bool = False) -> Result:
+    """Run an allowlisted program and parse its output; failures become honest results.
+
+    changes=True for a program that changes the system: if it is stopped for taking too long,
+    the change may still finish (rpm-ostreed and Flatpak's system helper carry on without it),
+    so the result is "unknown", never "failed"."""
     try:
         res = ctx.executor.run(name, args, timeout=timeout)
     except ProgramUnavailable as exc:
@@ -52,6 +56,10 @@ def run_program(ctx, name: str, args: Sequence[str], parse: Callable[[ExecResult
     except ExecRefused as exc:  # a bug in trusted code, never user input
         return Result(Status.FAILED, "This operation is misconfigured.", technical=str(exc))
     technical = res.describe()
+    if res.timed_out and changes:
+        return Result(Status.UNKNOWN, f"{name} did not finish within {timeout:.0f} seconds. The change may "
+                      "still be happening in the background. Check before trying again.",
+                      technical=technical, raw_output=res.stdout)
     if res.timed_out:
         return Result(Status.FAILED, f"{name} did not answer within {timeout:.0f} seconds.",
                       technical=technical, raw_output=res.stdout)
