@@ -11,7 +11,12 @@
       explanation and a clear safety label, and results are shown as readable tables instead of
       terminal output.
     </p>
-    <p>This version is read-only: it shows information and never changes your system.</p>
+    <p>
+      Most tools only show information. Tools that change something (app and system updates,
+      services) are off until you turn them on, show a preview first, ask you to confirm, and ask
+      for your password through the system's own permission prompt. Nothing that erases data is
+      included. A Self-Test button checks everything and gives you a report to copy.
+    </p>
   </description>
   <launchable type="desktop-id">io.github.jonkellyrice.LinuxCommandCenter.desktop</launchable>
   <url type="homepage">https://github.com/jonkellyrice-cmyk/Linux-cmnd-cntr</url>

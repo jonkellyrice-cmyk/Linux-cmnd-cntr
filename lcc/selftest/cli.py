@@ -1,6 +1,7 @@
 """Phase 7: `python3 -m lcc --self-test` prints the same report as the Self-Test button, with no
-window, and saves it. Exit code 0 when no problem was found, 1 otherwise, 130 if stopped with
-Ctrl+C (it stops after the current check; a stopped run is not saved). Read-only."""
+window, and saves it. Exit code 0 when no problem was found, 1 otherwise, 2 if the self-test itself
+crashed, 130 if stopped with Ctrl+C (it stops after the current check; a stopped run is not
+saved). Read-only."""
 from __future__ import annotations
 
 import signal
@@ -33,8 +34,20 @@ def gamepad_probe():
         pad.close()
 
 
+CRASHED = 2
+
+
 def main(out=None) -> int:
-    out = out or sys.stdout
+    try:
+        return _main(out or sys.stdout)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:  # noqa: BLE001 - a crash must be told apart from "problems found"
+        print(f"The self-test crashed: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return CRASHED
+
+
+def _main(out) -> int:
     context = Context.default()
     registry = build_registry()
     service = OperationService(registry, context, AuditLog(), max_risk=RiskLevel.READ_ONLY)

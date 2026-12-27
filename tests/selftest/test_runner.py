@@ -313,6 +313,14 @@ class SavingAndCommandLine(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(len(list((Path(d) / "linux-command-center" / "self-tests").iterdir())), 1)
 
+    def test_a_crash_has_its_own_exit_code(self):
+        from lcc.selftest import cli
+        with mock.patch.object(cli, "_main", side_effect=RuntimeError("boom")), \
+                mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertEqual(cli.main(io.StringIO()), cli.CRASHED)
+        self.assertIn("The self-test crashed: RuntimeError: boom", err.getvalue())
+        self.assertNotIn(cli.CRASHED, (0, 1))
+
     def test_self_test_switch_is_parsed(self):
         from lcc.ui.app import parse_args, session_ceiling
         args, _ = parse_args(["--self-test"])

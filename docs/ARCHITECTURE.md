@@ -213,13 +213,26 @@ dialog opens, and a button held when it opens must be released before it counts.
 
 - **Phase 5 policy file.** `data/io.github.jonkellyrice.LinuxCommandCenter.policy` must be installed
   to `/usr/share/polkit-1/actions/` before any destructive operation could run. Nothing installs it
-  yet (it depends on R1); until it is installed, destructive operations are refused even if approved.
+  yet (R1 is decided, but installing it is the owner's separate decision); until it is installed, destructive operations are refused even if approved.
 
-- **R1 – Distribution.** Flatpak gives a fully graphical install and updates. But its sandbox
-  hides host processes and `nvidia-smi`, and `/run/udev` (needed by `lsblk`). Decide at the end of
-  Phase 1, with measurements.
+- **R1 – Distribution: decided (owner, 2026-12-27): an RPM, published on COPR, with
+  `packaging/install.sh` as a stopgap.** Flatpak was turned down: its sandbox hides host processes,
+  `nvidia-smi` and `/run/udev`, and reaching the host needs `flatpak-spawn --host`, which can run
+  any command and so undoes the allowlist; it also cannot install a Polkit policy. The RPM puts the
+  code in root-owned `/usr/lib/python3.*/site-packages`, lists its Fedora dependencies by hand, and
+  marks the files as RPM's (no pip `RECORD`). The stopgap installs into a root-owned folder under
+  `/usr/local`: it builds from a private copy of the checkout, refuses symbolic links and special
+  files in it, installs only the exact wheels and hashes in `packaging/requirements.lock`
+  (`--require-hashes --only-binary=:all:`, pip `--isolated`), builds beside the old copy and swaps,
+  and its launcher reports a changed Python instead of failing silently. Neither
+  installs the Phase 5 policy file; that stays a separate decision. Publishing (creating the COPR
+  project and the first release) needs the owner's yes.
 - **CI.** The inherited `.github/workflows/create-release.yml` runs only when started by hand
   (workflow_dispatch) on `main`; pushes and pull requests no longer trigger it. When started, it
   publishes a release if the metainfo version (read from `data/io.github.jonkellyrice.LinuxCommandCenter.metainfo.xml`)
   is higher than the latest tag; this fork has no tags, so a first run would publish `v0.1.0`. It runs
-  no tests; a test workflow is a later decision.
+  no tests; a test workflow is a later decision. `.github/workflows/build-rpm.yml` is also started only by hand: it
+  builds the RPM on Fedora 41 and 42, runs rpmlint, installs it in a throwaway container and runs the
+  self-test there (exit code 2 means the self-test crashed; the report must appear), and keeps the RPM
+  as a download on the run's page, which anyone signed in to GitHub can fetch on a public repository.
+  It has read-only permissions, keeps no credentials, and publishes no release or COPR build.

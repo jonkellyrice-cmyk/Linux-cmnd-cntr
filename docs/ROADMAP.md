@@ -13,7 +13,8 @@ mean tested on a real system. No phase has yet been run on Bazzite or in a VM.
 | **4** Privileged administration (High) | Advanced Mode, service management over systemd D-Bus | Built (#5), independently reviewed | Test in a Bazzite VM |
 | **5** Destructive framework (Destructive) | Approval list (empty), typed confirmation, 2-minute preview, target recheck, fresh Polkit password. **No destructive operation.** | Built (#6), independently reviewed | Policy file not installed (R1); each future destructive operation approved one by one after loop-device tests in a VM |
 | **6** Portability | Platform profiles for Bazzite, Fedora Atomic, Fedora, Ubuntu, Debian; rpm-ostree operations only on image-based systems; read-only PackageKit check on package-based ones | Built (#7), independently reviewed | Never run on any of these systems; `pkcon` output not yet captured; installing package updates not offered (needs PackageKit's D-Bus API with a simulated transaction, after Phase 7); snaps not managed |
-| **7** One-button self-test | A Self-Test button (Ctrl+T, or `--self-test`) that runs every check in order, times it, and gives a report to copy; read-only | Built (this phase) | Never run on Bazzite or in a VM; the Polkit prompts and real changes are not part of it |
+| **7** One-button self-test | A Self-Test button (Ctrl+T, or `--self-test`) that runs every check in order, times it, and gives a report to copy; read-only | Built (#8), independently reviewed | Never run on Bazzite or in a VM; the Polkit prompts and real changes are not part of it |
+| Packaging (after 7, owner 2026-12-27) | RPM recipe and COPR hook; stopgap `sudo ./packaging/install.sh`; manual-only Fedora build workflow | Built (this change) | RPM never built on Fedora itself (only with Fedora 41's setuptools elsewhere); never installed on Bazzite; not published on COPR (needs the owner's yes); no .deb for Ubuntu and Debian yet |
 
 ## Phase 7: the self-test
 

@@ -157,6 +157,47 @@ With a gamepad alone, a destructive confirmation can only be cancelled: the phra
 
 Starting a service at startup takes effect at the next startup; the app does not reload systemd.
 
+## Installing
+
+**For now (stopgap):** from a copy of this repository, run
+
+```
+sudo ./packaging/install.sh
+```
+
+It installs the app into `/usr/local` (on Bazzite this survives updates and needs no reboot) and
+adds it to the app menu. Its libraries (Qt's core modules from PySide6, psutil, jeepney) are the
+exact versions in `packaging/requirements.lock`, downloaded from PyPI and checked against the hashes
+there; nothing is built from source except the app itself. The code goes into a root-owned folder,
+`/usr/local/lib/linux-command-center`, so no ordinary user can change it. Run it again to update;
+if an update fails, the copy you had keeps working. `sudo ./packaging/uninstall.sh` removes it and
+keeps your settings.
+
+- Use plain `sudo`, not `sudo -E` (the installer also tells pip to ignore your settings).
+- Run it again after a system upgrade that changes Python's version (for example a Fedora version
+  upgrade). Until then the app says so when you start it from a terminal; from the app menu it
+  simply does not open.
+- It refuses a checkout that contains symbolic links, and does not write into your checkout.
+
+**Later (RPM):** an RPM package (`packaging/rpm/linux-command-center.spec`) for Fedora, Fedora
+Atomic and Bazzite, to be published on COPR. It is not published yet. Once it is, on Bazzite:
+
+```
+sudo curl -o /etc/yum.repos.d/linux-command-center.repo <the COPR repository's .repo link>
+rpm-ostree install linux-command-center
+systemctl reboot
+```
+
+Updates then come with system updates. Remove the stopgap install first (`uninstall.sh`); the
+installer refuses to run next to the package. Neither installs the Polkit policy for destructive
+operations (there are none).
+
+**Building the RPM:** `make -f .copr/Makefile srpm outdir=out && rpmbuild --rebuild out/*.src.rpm`
+on Fedora, or start the *Build RPM* workflow on GitHub (it runs only when started by hand, builds on
+Fedora 41 and 42, installs the package in a throwaway container, runs its self-test, and keeps the
+RPM as a download on the run's page; it publishes no release and uploads nothing to COPR. On a
+public repository anyone signed in to GitHub can download that file).
+
 ## Running from source (development)
 
 Requires Python 3.11+, PySide6, psutil and jeepney.
@@ -165,9 +206,6 @@ Requires Python 3.11+, PySide6, psutil and jeepney.
 python3 -m pip install --user PySide6 psutil jeepney
 python3 -m lcc
 ```
-
-A terminal-free installer (Flatpak or another format) is still an open decision; see
-`docs/ARCHITECTURE.md`, decision R1.
 
 ## Tests
 
