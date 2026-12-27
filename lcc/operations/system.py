@@ -176,7 +176,7 @@ def parse_journal(text: str) -> Result:
     errors = 0
     for line in text.splitlines():
         line = line.strip()
-        if not line:
+        if not line or line.startswith("-- "):  # "-- No entries --" (printed without --quiet)
             continue
         e = json.loads(line)
         prio = int(e.get("PRIORITY", 4))
@@ -272,7 +272,7 @@ def parse_service_journal(unit: str, text: str) -> Result:
     problems = 0
     for line in text.splitlines():
         line = line.strip()
-        if not line:
+        if not line or line.startswith("-- "):  # "-- No entries --" (printed without --quiet)
             continue
         e = json.loads(line)
         prio = int(e.get("PRIORITY", 6))

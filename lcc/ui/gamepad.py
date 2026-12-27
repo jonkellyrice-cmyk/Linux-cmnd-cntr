@@ -231,7 +231,9 @@ class GamepadNavigator(QObject):
             if focused in buttons and focused.isEnabled():
                 focused.click()
             else:
-                next(b for b in buttons if b.isEnabled()).setFocus()
+                enabled = [b for b in buttons if b.isEnabled()]
+                if enabled:
+                    enabled[0].setFocus()
         elif command in ("left", "right", "up", "down"):
             stops = [b for b in buttons if b.isEnabled()]
             index = stops.index(focused) if focused in stops else 0

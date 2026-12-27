@@ -92,14 +92,19 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
     every argument fixed except one checked `.service` name. Only `lcc/operations/advanced.py` uses it.
     That module refuses protected units under every name (aliases included), at preview and again
     inside the runner. It also refuses a change that systemd would carry over to a protected unit,
-    following the whole chain as systemd does (up to 200 units; more is refused): a stop travels
-    through running units that are bound to, require, are part of, are requisite of or propagate a
-    stop from the unit; a start pulls in the inactive units it requires, wants, binds to or upholds,
-    and each of those stops the units it conflicts with. Enabling or disabling a unit whose
+    following the chain (up to 200 units; more, or a unit that cannot be read, is refused). A stop
+    travels, as systemd's stop jobs do, through every unit that is bound to, requires, is part of,
+    is requisite of or propagates a stop from the unit, running or not; a restart only through
+    running ones; a protected unit counts if it is running. For a start the check is a heuristic,
+    not systemd exactly: it follows the inactive units the unit requires, wants, binds to or
+    upholds (and the units each of those conflicts with), but not on through units that are
+    already running, because systemd drops those requests and following them would refuse almost
+    every start. A protected unit reachable only behind an already-running one can be missed. Enabling or disabling a unit whose
     `[Install]` section names a protected unit in `Also=`, `Alias=`, `WantedBy=`, `RequiredBy=` or
     `UpheldBy=` (or whose install settings cannot be read) is refused, and so is disabling a unit
     another program enabled only until the next restart. A start can therefore be refused when it
-    would also start a protected unit that is not running yet.
+    would also start a protected unit that is not running yet: for example starting `libvirtd`
+    before any virtual machine has run is refused, because it wants `systemd-machined`.
     Protected: D-Bus, Polkit, `systemd-*`, `debug-shell` (a password-free root console), display
     managers, login sessions and gettys, and anything
     that updates the system or may reboot to apply an update (`rpm-ostree*`, `bootc*`, `uupd*`,

@@ -115,22 +115,38 @@ def _names(props: dict, keys) -> set[str]:
 def knock_on_problem(action: str, props: dict, lookup=None) -> str | None:
     """A protected unit that systemd would stop or start along with this change, if any.
 
-    lookup(name) gives another unit's properties (read-only), or None if it cannot be read.
-    With it, the whole chain is followed, as systemd does: through active units for a stop,
-    through inactive ones for a start (an active unit is not started again). Without it,
-    only this unit's own lists are checked."""
+    lookup(name) gives another unit's properties (read-only), or None if it cannot be read
+    (then the change is refused: it could not be checked). Without lookup, only this unit's
+    own lists are checked.
+
+    A stop travels through every unit whatever its state, as systemd's stop jobs do; a restart
+    only through running ones. Only a protected unit that is running (or unreadable) counts,
+    since stopping one that is not running does nothing. For a start this is a heuristic, not
+    systemd exactly: it follows inactive units only, because systemd's start requests through
+    units already running (sysinit.target, basic.target) are dropped, and following them
+    would refuse almost every start. A protected unit behind an already-running one can be
+    missed."""
     unit = props.get("Id", "this service")
     if action in ("stop", "restart"):
-        hit, too_many = _follow(props, STOP_CARRIES, lambda p: p.get("ActiveState") != "inactive", lookup)
+        carries = (lambda p: True) if action == "stop" else (
+            lambda p: p.get("ActiveState") in ("active", "activating", "reloading", "refreshing"))
+        hit, too_many, unreadable = _follow(props, STOP_CARRIES, carries, lookup)
+        if lookup is not None:
+            hit = [n for n in hit if (lookup(n) or {}).get("ActiveState") not in ("inactive", "failed")]
         if too_many:
             return f"Stopping {unit} would affect too many other units to check, so this app will not do it."
+        if unreadable:
+            return f"Some units that depend on {unit} could not be read, so this app will not change it."
         if hit:
             return f"Doing this to {unit} would also stop {', '.join(hit)}, which the system needs."
     if action in ("start", "restart"):
-        started, too_many = _follow(props, START_PULLS, lambda p: p.get("ActiveState") in ("inactive", "failed"),
-                                    lookup, collect_all=True)
+        started, too_many, unreadable = _follow(props, START_PULLS,
+                                                lambda p: p.get("ActiveState") in ("inactive", "failed"),
+                                                lookup, collect_all=True)
         if too_many:
             return f"Starting {unit} would start too many other units to check, so this app will not do it."
+        if unreadable:
+            return f"Some units that {unit} starts could not be read, so this app will not start it."
         pulled = protected_among(started)
         if pulled:
             return f"Starting {unit} would also start {', '.join(pulled)}, which this app does not touch."
@@ -144,9 +160,11 @@ def knock_on_problem(action: str, props: dict, lookup=None) -> str | None:
     return None
 
 
-def _follow(props: dict, keys, carries, lookup, collect_all=False) -> tuple[list[str], bool]:
+def _follow(props: dict, keys, carries, lookup, collect_all=False) -> tuple[list[str], bool, bool]:
     """Units reached from props through keys. Returns (protected ones, or all with collect_all;
-    whether the walk was cut short). A unit is followed further only if carries(its props)."""
+    whether the walk was cut short; whether a unit could not be read). A unit is followed
+    further only if carries(its props)."""
+    unreadable = False
     seen: set[str] = set()
     todo = list(_names(props, keys))
     while todo:
@@ -155,17 +173,20 @@ def _follow(props: dict, keys, carries, lookup, collect_all=False) -> tuple[list
             continue
         seen.add(name)
         if len(seen) > MAX_FOLLOWED:
-            return [], True
+            return [], True, unreadable
         if lookup is None or is_protected(name):
             continue
         other = lookup(name)
-        if other and carries(other):
+        if other is None:
+            unreadable = True
+            continue
+        if carries(other):
             todo.extend(_names(other, keys) - seen)
     if collect_all:
         if lookup is not None:  # only units that would really be started (unreadable: assume so)
             seen = {n for n in seen if (lookup(n) or {}).get("ActiveState") != "active"}
-        return sorted(seen), False
-    return protected_among(seen), False
+        return sorted(seen), False, unreadable
+    return protected_among(seen), False, unreadable
 
 
 def parse_install(text: str) -> tuple[list[str], list[str], list[str]]:

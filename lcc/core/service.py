@@ -63,6 +63,14 @@ class _Pending:
     phrase: str | None = None  # Phase 5: what the person must type, for destructive operations
 
 
+def _as_dict(params) -> dict:
+    """Parameters for the audit log, even when they are not a mapping (they are refused anyway)."""
+    try:
+        return dict(params or {})
+    except (TypeError, ValueError):
+        return {"unreadable_parameters": repr(params)[:200]}
+
+
 class OperationRefused(Exception):
     """The service will not run this operation. Message is user-facing."""
 
@@ -205,12 +213,12 @@ class OperationService:
         try:
             op = self.registry.get(op_id)
         except RegistryError as exc:
-            self.audit.record(Receipt(str(op_id), dict(params or {}), RiskLevel.READ_ONLY, started, time.time(),
+            self.audit.record(Receipt(str(op_id)[:200], _as_dict(params), RiskLevel.READ_ONLY, started, time.time(),
                                       Status.FAILED, str(exc), refused=True, extra={"unknown_operation": True}))
             raise OperationRefused(str(exc)) from None
 
         def refuse(reason: str) -> None:
-            self.audit.record(Receipt(op.id, dict(params or {}), op.risk, started, time.time(),
+            self.audit.record(Receipt(op.id, _as_dict(params), op.risk, started, time.time(),
                                       Status.FAILED, reason, refused=True))
             raise OperationRefused(reason)
 

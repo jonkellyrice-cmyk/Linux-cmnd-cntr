@@ -270,9 +270,6 @@ class OtherPlatforms(unittest.TestCase):
         self.assertEqual(ex.changing_calls(), [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class TimeoutsOfChanges(unittest.TestCase):  # audit 2026-12-27
     def test_a_change_that_runs_out_of_time_is_unknown_not_failed(self):
@@ -288,3 +285,7 @@ class TimeoutsOfChanges(unittest.TestCase):  # audit 2026-12-27
         self.assertIn("Check before trying again", changing.summary)
         reading = run_program(ctx, "rpm-ostree", ("status",), lambda r: None, timeout=5)
         self.assertIs(reading.status, Status.FAILED)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -17,6 +17,11 @@ class Journal(unittest.TestCase):
         self.assertIs(system.limited(system.parse_journal(""), "").status, Status.OK)
         self.assertNotIn("--quiet", system.JOURNAL_ARGS + system.SERVICE_LOG_ARGS)
 
+    def test_no_entries_line_means_nothing_logged(self):  # review of #10: printed without --quiet
+        self.assertIs(system.parse_journal("-- No entries --\n").status, Status.OK)
+        r = system.parse_service_journal("x.service", "-- No entries --\n")
+        self.assertIn("logged nothing", r.summary)
+
     def test_long_repeated_and_byte_messages(self):
         self.assertEqual(system._msg(None), "(message too long to show)")
         self.assertEqual(system._msg(["one", "two"]), "one / two")

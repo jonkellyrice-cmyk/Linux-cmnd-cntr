@@ -223,10 +223,15 @@ class ReviewFindings(unittest.TestCase):
                 f.units["cups.service"][key] = ["sddm.service"]
                 self.assertIn("would also stop sddm.service", self.preview("stop", "cups.service").summary)
                 f.units["cups.service"][key] = []
-        # An inactive middle unit does not carry a stop further (stopping it does nothing).
+        # A stop goes on through an inactive middle unit (systemd's stop jobs do); a restart does not.
         f.units["middle.service"]["ActiveState"] = "inactive"
         f.units["cups.service"]["RequiredBy"] = ["middle.service"]
+        self.assertIn("would also stop sddm.service", self.preview("stop", "cups.service").summary)
+        self.assertIs(self.preview("restart", "cups.service").status, Status.WARNING)
+        # A protected unit that is not running is not stopped, so it does not count.
+        f.units["sddm.service"]["ActiveState"] = "inactive"
         self.assertIs(self.preview("stop", "cups.service").status, Status.WARNING)
+        f.units["sddm.service"]["ActiveState"] = "active"
         f.units["cups.service"]["RequiredBy"] = []
         # A start pulls in what it requires; only inactive units are really started.
         f.units["rpm-ostreed-automatic.service"] = unit("rpm-ostreed-automatic.service")
@@ -239,6 +244,21 @@ class ReviewFindings(unittest.TestCase):
         f.units["bluetooth.service"]["Requires"] = ["helper.service"]
         self.assertIn("would stop sddm.service", self.preview("start", "bluetooth.service").summary)
         self.assertEqual(f.changes, [])
+
+    def test_a_unit_that_cannot_be_read_is_refused_not_passed(self):  # review of #10
+        f = self.fake
+        f.units["middle.service"] = unit("middle.service", "active", "running", RequiredBy=["sddm.service"])
+        f.units["cups.service"]["RequiredBy"] = ["middle.service"]
+        real = f.get_all
+
+        def broken(name, path, interface):
+            if path.endswith("middle.service"):
+                raise DBusUnavailable("no answer")
+            return real(name, path, interface)
+        f.get_all = broken
+        r = self.preview("stop", "cups.service")
+        self.assertIs(r.status, Status.FAILED)
+        self.assertIn("could not be read", r.summary)
 
     def test_endless_chains_are_refused_not_guessed(self):
         f = self.fake
