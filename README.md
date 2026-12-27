@@ -157,6 +157,37 @@ With a gamepad alone, a destructive confirmation can only be cancelled: the phra
 
 Starting a service at startup takes effect at the next startup; the app does not reload systemd.
 
+## Installing
+
+**For now (stopgap):** from a copy of this repository, run
+
+```
+sudo ./packaging/install.sh
+```
+
+It installs the app into `/usr/local` (on Bazzite this survives updates and needs no reboot), adds
+it to the app menu, and downloads its libraries (PySide6, psutil, jeepney) from PyPI. The code goes
+into a root-owned folder, `/usr/local/lib/linux-command-center`, so no ordinary user can change it.
+Run it again to update; `sudo ./packaging/uninstall.sh` removes it and keeps your settings.
+
+**Later (RPM):** an RPM package (`packaging/rpm/linux-command-center.spec`) for Fedora, Fedora
+Atomic and Bazzite, to be published on COPR. It is not published yet. Once it is, on Bazzite:
+
+```
+sudo curl -o /etc/yum.repos.d/linux-command-center.repo <the COPR repository's .repo link>
+rpm-ostree install linux-command-center
+systemctl reboot
+```
+
+Updates then come with system updates. Remove the stopgap install first (`uninstall.sh`); the
+installer refuses to run next to the package. Neither installs the Polkit policy for destructive
+operations (there are none).
+
+**Building the RPM:** `make -f .copr/Makefile srpm outdir=out && rpmbuild --rebuild out/*.src.rpm`
+on Fedora, or start the *Build RPM* workflow on GitHub (it runs only when started by hand, builds on
+Fedora 41 and 42, installs the package in a throwaway container, runs its self-test, and keeps the
+RPM as a download; it publishes nothing).
+
 ## Running from source (development)
 
 Requires Python 3.11+, PySide6, psutil and jeepney.
@@ -165,9 +196,6 @@ Requires Python 3.11+, PySide6, psutil and jeepney.
 python3 -m pip install --user PySide6 psutil jeepney
 python3 -m lcc
 ```
-
-A terminal-free installer (Flatpak or another format) is still an open decision; see
-`docs/ARCHITECTURE.md`, decision R1.
 
 ## Tests
 
