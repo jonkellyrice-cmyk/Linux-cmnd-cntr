@@ -101,6 +101,9 @@ class StopgapInstaller(unittest.TestCase):
             for line in text.splitlines():
                 if re.match(r"\s*rm -rf", line):
                     self.assertEqual(line.strip(), 'rm -rf -- "$APP_DIR"', name)
+                if "rm -rf" in line and not re.match(r"\s*rm -rf", line):
+                    self.assertIn(line.strip(), ("trap 'rm -rf -- \"$WORK\"' EXIT",
+                                                 "find \"$WORK/lcc\" -name __pycache__ -prune -exec rm -rf -- {} +"), name)
             for forbidden in ("curl", "wget", "eval ", "sudo ", "polkit-1", "systemctl", "/etc/"):
                 code = "\n".join(l for l in text.splitlines() if not l.lstrip().startswith(("#", "echo", "fail", "[")))
                 self.assertNotIn(forbidden, code, f"{name}: {forbidden}")
@@ -110,6 +113,12 @@ class StopgapInstaller(unittest.TestCase):
         self.assertIn("umask 022", text)
         self.assertIn('chown -R root:root -- "$APP_DIR"', text)
         self.assertIn('chmod -R go-w -- "$APP_DIR"', text)
+
+    def test_builds_from_a_private_copy_not_the_checkout(self):
+        text = self.script("install.sh")
+        self.assertIn('WORK="$(mktemp -d)"', text)
+        self.assertIn('pip install --quiet --disable-pip-version-check --no-cache-dir -- "$WORK"', text)
+        self.assertNotIn('-- "$SRC"\n', text)
 
     def test_refuses_next_to_the_rpm(self):
         self.assertIn("rpm -q linux-command-center", self.script("install.sh"))

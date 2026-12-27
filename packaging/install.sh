@@ -33,11 +33,17 @@ command -v python3 >/dev/null || fail "python3 is missing"
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || fail "Python 3.11 or newer is needed"
 
 echo "Installing Linux Command Center from $SRC into $PREFIX"
+# Build from a private copy, so nothing is written into the checkout (it belongs to the user).
+WORK="$(mktemp -d)"
+trap 'rm -rf -- "$WORK"' EXIT
+cp -R -- "$SRC/pyproject.toml" "$SRC/README.md" "$SRC/LICENSE" "$SRC/lcc" "$WORK/"
+find "$WORK/lcc" -name __pycache__ -prune -exec rm -rf -- {} +
+
 # A fresh environment each time, so an update never mixes old and new files.
 rm -rf -- "$APP_DIR"
 mkdir -p -- "$APP_DIR"
 python3 -m venv -- "$APP_DIR/venv"
-"$APP_DIR/venv/bin/python" -m pip install --quiet --disable-pip-version-check --no-cache-dir -- "$SRC"
+"$APP_DIR/venv/bin/python" -m pip install --quiet --disable-pip-version-check --no-cache-dir -- "$WORK"
 
 install -Dm 0644 -- "$SRC/data/$APP_ID.desktop" "$DESKTOP"
 install -Dm 0644 -- "$SRC/data/$APP_ID.metainfo.xml" "$METAINFO"
