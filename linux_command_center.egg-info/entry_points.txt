@@ -1,0 +1,2 @@
+[console_scripts]
+linux-command-center = lcc.ui.app:main
