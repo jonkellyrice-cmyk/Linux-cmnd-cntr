@@ -48,6 +48,21 @@ class Allowlist(unittest.TestCase):
         with mock.patch("os.stat", return_value=st):
             self.assertFalse(ex.is_trusted_executable("/usr/bin/x"))
 
+    def test_root_file_in_a_folder_others_can_write_is_not_trusted(self):  # audit 2026-12-27
+        def fake_stat(path):
+            if path == "/opt/tools/x":
+                return mock.Mock(st_mode=stat.S_IFREG | 0o755, st_uid=0)
+            if path == "/opt/tools":
+                return mock.Mock(st_mode=stat.S_IFDIR | 0o777, st_uid=0)
+            return mock.Mock(st_mode=stat.S_IFDIR | 0o755, st_uid=0)
+        with mock.patch("os.stat", side_effect=fake_stat), mock.patch("os.path.realpath", side_effect=lambda p: p), \
+                mock.patch("os.access", return_value=True):
+            self.assertFalse(ex.is_trusted_executable("/opt/tools/x"))
+        with mock.patch("os.stat", side_effect=lambda p: mock.Mock(st_mode=(stat.S_IFREG if p.endswith("x") else
+                                                                            stat.S_IFDIR) | 0o755, st_uid=0)), \
+                mock.patch("os.path.realpath", side_effect=lambda p: p), mock.patch("os.access", return_value=True):
+            self.assertTrue(ex.is_trusted_executable("/opt/tools/x"))
+
     def test_non_string_and_nul_args_refused(self):
         for args in ([1], [b"x"], ["a\x00b"], [None]):
             with self.subTest(args=args), self.assertRaises(ex.ExecRefused):

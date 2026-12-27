@@ -1,5 +1,6 @@
 """Gamepad navigation in the real window, off-screen, with a fake backend instead of SDL."""
 import os
+import time
 import unittest
 from unittest.mock import Mock
 
@@ -76,10 +77,40 @@ class Navigation(unittest.TestCase):
         self.nav.dispatch("up")
         self.nav.dispatch("up")
         self.assertIs(self.focused(), self.win.search)
+        self.nav.dispatch("up")  # above the search box: the Self-Test button (audit 2026-12-27)
+        self.assertIs(self.focused(), self.win.self_test_button)
         self.nav.dispatch("up")
-        self.assertIs(self.focused(), self.win.search)  # stays in search
+        self.assertIs(self.focused(), self.win.self_test_button)  # stays there
+        self.nav.dispatch("down")
+        self.assertIs(self.focused(), self.win.search)
         self.nav.dispatch("down")
         self.assertIs(self.focused(), b[0])
+
+    def test_a_failed_driver_is_not_reported_as_working(self):  # audit 2026-12-27
+        real = self.win.gamepad.driver
+        self.win.gamepad.driver = Mock(failed=True)
+        try:
+            on, _count, why = self.win._gamepad_probe()
+        finally:
+            self.win.gamepad.driver = real
+        self.assertFalse(on)
+        self.assertIn("stopped after an error", why)
+
+    def test_self_test_opens_and_closes_with_the_gamepad(self):
+        self.win.search.setFocus()
+        self.nav.dispatch("up")
+        self.nav.dispatch("confirm")
+        dialog = self.win.self_test_dialog
+        self.assertIsNotNone(dialog)
+        QApplication.processEvents()
+        self.assertEqual(self.nav.context(), "selftest")
+        self.nav.dispatch("back")  # B closes it (a running test is stopped first)
+        for _ in range(200):
+            QApplication.processEvents()
+            if not dialog.isVisible():
+                break
+            time.sleep(0.02)
+        self.assertFalse(dialog.isVisible())
 
     def test_confirm_presses_focused_run_button(self):
         self.nav.dispatch("confirm")  # nothing focused yet: only moves focus

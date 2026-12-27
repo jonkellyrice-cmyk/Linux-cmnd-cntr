@@ -1,5 +1,8 @@
 # Linux Command Center — Phase 0: Intake, Architecture and Roadmap
 
+> Historical record (Phase 0, 2026-12-18): later phases built some of this under other names and
+> paths. `docs/ARCHITECTURE.md` and `docs/ROADMAP.md` describe the code as it is.
+
 Status: **proposal, awaiting owner approval.** Nothing here is implemented.
 Date: 2026-12-18
 

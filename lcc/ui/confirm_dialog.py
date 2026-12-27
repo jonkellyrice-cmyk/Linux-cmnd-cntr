@@ -47,6 +47,9 @@ class ConfirmDialog(QDialog):
         self.cancel_button.clicked.connect(self.reject)
         self.confirm_button = QPushButton(f"Yes, {op.title.lower()}")
         self.confirm_button.setAccessibleName(f"Confirm {op.title}")
+        # Enter always means Cancel here, even on this button; it is pressed with Space or a click.
+        self.confirm_button.setAccessibleDescription("Press Space to confirm. Enter cancels.")
+        self.confirm_button.setToolTip("Press Space or click to confirm. Enter cancels.")
         self.confirm_button.setAutoDefault(False)
         self.confirm_button.clicked.connect(self.accept)
         self.cancel_button.setDefault(True)

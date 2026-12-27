@@ -3,8 +3,9 @@
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <!-- Phase 5: a fresh administrator password before any destructive operation.
      auth_admin (never auth_admin_keep): asked every time, never remembered.
-     Not installed by anything yet (distribution is open decision R1). Without it the
-     app refuses every destructive operation. -->
+     Not installed by anything: neither the RPM nor the stopgap installer includes it, and
+     installing it is the owner's separate decision. Without it the app refuses every
+     destructive operation (there are none). -->
 <policyconfig>
   <vendor>Linux Command Center</vendor>
   <action id="io.github.jonkellyrice.LinuxCommandCenter.confirm-destructive">

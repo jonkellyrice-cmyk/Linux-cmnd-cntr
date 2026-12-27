@@ -60,7 +60,8 @@ class Parsing(unittest.TestCase):
 
     def test_nothing_after_results_or_no_results_line(self):
         self.assertEqual(pk.parse_updates("Transaction:\tGetting updates\nResults:\n"), [])
-        self.assertEqual(pk.parse_updates("Status:\tFinished\n"), [])
+        with self.assertRaises(ValueError):  # no "Results:" at all: not understood, never "up to date"
+            pk.parse_updates("Status:\tFinished\n")
 
     def test_unknown_lines_are_not_guessed(self):
         for bad in ("Results:\nwhat is this\n", "Results:\nSecurity\n", "Results:\nMystery pkg-1 (x)\n"):

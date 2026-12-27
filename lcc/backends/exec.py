@@ -77,6 +77,19 @@ def is_trusted_executable(path: str) -> bool:
         return False
     if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
         return False
+    # Every folder above the real file must be root's too, or someone could swap the file.
+    folder = os.path.dirname(os.path.realpath(path))
+    while True:
+        try:
+            d = os.stat(folder)
+        except OSError:
+            return False
+        if d.st_uid != 0 or d.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
+            return False
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
     return os.access(path, os.X_OK)
 
 

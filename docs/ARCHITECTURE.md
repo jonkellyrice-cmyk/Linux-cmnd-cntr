@@ -1,7 +1,7 @@
 # Architecture
 
 Approved by the owner on 2026-12-18 (Phase 0). The full intake report and roadmap are in
-`docs/phase0-proposal.md` on the `claude/youthful-newton-0o2txt` branch.
+`docs/phase0-proposal.md` (a record of the plan at the time; later phases changed some names).
 
 ## Layers
 
@@ -37,12 +37,18 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
 3. **Typed parameters.** Unknown keys, wrong types, out-of-range numbers, option-like values
    (`-x`), path characters and shell metacharacters are rejected. (`tests/core/test_params.py`)
 4. **No shell.** `lcc/backends/exec.py` runs only programs on its allowlist, from fixed absolute
-   paths that must be root-owned and not group/world-writable. It passes argument lists directly,
+   paths that must be root-owned and not group/world-writable, and so must every folder above the
+   real file. It passes argument lists directly,
    with a rebuilt environment, a time limit and an output cap. (`tests/backends/test_exec.py`)
 5. **Honest results.** Every outcome is OK, Warning, Failed, Not supported or Unknown. Missing
-   tools or services report "Not supported", never "healthy".
-6. **Audit.** Every run and refusal is appended to
-   `~/.local/state/linux-command-center/audit.jsonl`.
+   tools or services report "Not supported", never "healthy". A result that could not actually be
+   checked is Unknown, never OK: a log the account may not read, a system update rpm-ostree has
+   not looked for, an internet check NetworkManager has turned off, pkcon output with no results.
+   A program that changes something and runs out of time is Unknown ("may still finish"), not
+   Failed.
+6. **Audit.** Every run and refusal (an unknown operation included) is appended to
+   `~/.local/state/linux-command-center/audit.jsonl`. If the entry for a change cannot be written,
+   its result says so.
 7. **Lists offered are not trusted (Phase 2).** An operation may declare a `choices` provider that
    reads the values to offer (installed services, installed apps). It runs through
    `OperationService.options()` with the same lookup, risk ceiling and time limit as a run, and
@@ -54,7 +60,7 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
 8. **Preferences name, never define.** `~/.config/linux-command-center/prefs.json` holds favourite
    and recent operation IDs only. On load anything that is not a known operation is dropped, so the
    file cannot add, change or reclassify an operation. It is written atomically, readable only by
-   the user. (`tests/core/test_prefs.py`)
+   the user. A file over 64 KB or nested too deeply is ignored. (`tests/core/test_prefs.py`)
 9. **Exports are inert.** CSV cells that a spreadsheet would read as a formula (`=`, `+`, `-`, `@`)
    are prefixed with an apostrophe, because values such as process names come from the system.
    (`tests/core/test_export.py`)
@@ -62,8 +68,10 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
 10. **Preview and confirm (Phase 3).** An operation of moderate risk must have a read-only
     `preview` and a `fingerprint` (a short read-only description of the state it acts on). The
     service runs it only with a confirmation token from `OperationService.preview()`: single use,
-    tied to the same operation and parameters, valid for 10 minutes, and refused if the fingerprint
-    is different just before running. A failed preview gives no token. Refusals are audited.
+    tied to the same operation and parameters, valid for 10 minutes (measured on a clock that
+    setting the time cannot change), and refused if the fingerprint is different just before
+    running. The registry refuses a Moderate or higher operation without a fingerprint, and the
+    service refuses to run one too. A failed preview gives no token. Refusals are audited.
     The UI's confirmation dialog decides nothing; it only passes the token on.
     (`tests/core/test_confirmation.py`, `tests/operations/test_maintenance.py`)
 11. **Receipts (Phase 3).** Anything that changes something (Low and above) must say whether it can
@@ -75,16 +83,30 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
     dialog adds an “I understand” box. In this build only the five service operations are high risk.
 13. **Read-only D-Bus means read-only (Phase 4).** `lcc/backends/dbus.py` sends only the methods in
     `READ_METHODS`, never with the interactive-authorization flag. Without this, a read operation
-    could ask systemd for a change while a recent Polkit permission was still remembered.
+    could ask systemd for a change while a recent Polkit permission was still remembered. Reads may
+    start a system service that starts on demand (for example UDisks), as any file manager does;
+    asking D-Bus not to would make drive health unreadable on systems where UDisks is not already
+    running.
 14. **One narrow way to change systemd (Phase 4).** `lcc/backends/systemd_control.py` can send
     exactly five requests (StartUnit, StopUnit, RestartUnit, EnableUnitFiles, DisableUnitFiles), with
     every argument fixed except one checked `.service` name. Only `lcc/operations/advanced.py` uses it.
     That module refuses protected units under every name (aliases included), at preview and again
-    inside the runner. It also refuses a change that systemd would carry over to a protected unit:
-    stopping or restarting a unit that a protected unit is bound to, requires or is part of;
-    starting a unit that conflicts with one; and enabling or disabling a unit whose `[Install]`
-    section names a protected unit in `Also=` or `Alias=` (or whose install settings cannot be read).
-    Protected: D-Bus, Polkit, `systemd-*`, display managers, login sessions and gettys, and anything
+    inside the runner. It also refuses a change that systemd would carry over to a protected unit,
+    following the chain (up to 200 units; more, or a unit that cannot be read, is refused). A stop
+    travels, as systemd's stop jobs do, through every unit that is bound to, requires, is part of,
+    is requisite of or propagates a stop from the unit, running or not; a restart only through
+    running ones; a protected unit counts if it is running. For a start the check is a heuristic,
+    not systemd exactly: it follows the inactive units the unit requires, wants, binds to or
+    upholds (and the units each of those conflicts with), but not on through units that are
+    already running, because systemd drops those requests and following them would refuse almost
+    every start. A protected unit reachable only behind an already-running one can be missed. Enabling or disabling a unit whose
+    `[Install]` section names a protected unit in `Also=`, `Alias=`, `WantedBy=`, `RequiredBy=` or
+    `UpheldBy=` (or whose install settings cannot be read) is refused, and so is disabling a unit
+    another program enabled only until the next restart. A start can therefore be refused when it
+    would also start a protected unit that is not running yet: for example starting `libvirtd`
+    before any virtual machine has run is refused, because it wants `systemd-machined`.
+    Protected: D-Bus, Polkit, `systemd-*`, `debug-shell` (a password-free root console), display
+    managers, login sessions and gettys, and anything
     that updates the system or may reboot to apply an update (`rpm-ostree*`, `bootc*`, `uupd*`,
     `greenboot*`, `ublue-update*`). If systemd gives no answer in time, the result says the outcome
     is unknown and shows the service's state, never "failed". `systemctl` stays off the program allowlist: it can also reboot, isolate, mask
@@ -145,7 +167,9 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
     read-only and destructive operations, writes each check to the activity log as "preview only,
     nothing changed", and **never creates a confirmation token**, so nothing it returns can be
     confirmed. `options()` still keeps to the session's limit. Every Moderate and High operation is
-    asked to run once, with the first values offered and no token, to show the service refuses it;
+    asked to run once, with the first values offered and no token, to show the service refuses it.
+    It asks a second service with the same limit and copies of the operations whose run does
+    nothing, so a broken gate would be reported without anything being changed;
     the report says which rule refused it (the confirmation rule, or this session's limit). Low
     operations are not asked, because they run without a confirmation. The report leaves out
     programs' ordinary output, and removes the home folder, user name, computer name and domain,
@@ -190,8 +214,9 @@ justified. If a later operation has no such service, a helper gets its own desig
 Ported from yafti-gtk (Phase 1b). SDL3 is loaded from the system library and only reads button and
 stick state. Input is polled only while the main window is the active window and no modal dialog
 or popup is open; after any focus change a button must be released before it counts again.
-Commands only move focus, switch category, focus or clear search, or press a focused **Run**
-button, so a gamepad can do nothing the mouse cannot, and every run still goes through
+Commands only move focus, switch category, focus or clear search, change a list's value, toggle a
+favourite, or press a focused **Run**, Self-Test or dialog button (the confirmation and Self-Test
+windows take gamepad input too), so a gamepad can do nothing the mouse cannot, and every run still goes through
 `OperationService`. Without SDL3 the app runs normally without gamepad support.
 
 | Button | Action |
@@ -232,7 +257,8 @@ dialog opens, and a button held when it opens must be released before it counts.
   publishes a release if the metainfo version (read from `data/io.github.jonkellyrice.LinuxCommandCenter.metainfo.xml`)
   is higher than the latest tag; this fork has no tags, so a first run would publish `v0.1.0`. It runs
   no tests; a test workflow is a later decision. `.github/workflows/build-rpm.yml` is also started only by hand: it
-  builds the RPM on Fedora 41 and 42, runs rpmlint, installs it in a throwaway container and runs the
+  builds the RPM on the newest Fedora release and Fedora 44 (installing every `BuildRequires`; a test
+  checks the list), runs rpmlint, installs it in a throwaway container and runs the
   self-test there (exit code 2 means the self-test crashed; the report must appear), and keeps the RPM
   as a download on the run's page, which anyone signed in to GitHub can fetch on a public repository.
   It has read-only permissions, keeps no credentials, and publishes no release or COPR build.

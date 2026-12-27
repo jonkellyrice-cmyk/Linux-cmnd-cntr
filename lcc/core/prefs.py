@@ -37,6 +37,9 @@ class Prefs:
         return replace(self, recents=((op_id,) + rest)[:MAX_RECENTS])
 
 
+MAX_FILE_CHARS = 64 * 1024
+
+
 def _ids(value, known: set[str], limit: int) -> tuple[str, ...]:
     if not isinstance(value, list):
         return ()
@@ -49,9 +52,11 @@ def _ids(value, known: set[str], limit: int) -> tuple[str, ...]:
 
 def parse_prefs(text: str | None, known: Iterable[str]) -> Prefs:
     """Never raises: a missing, corrupt or hand-edited file gives empty or filtered prefs."""
+    if text and len(text) > MAX_FILE_CHARS:  # a sane file is a few kilobytes
+        text = None
     try:
         data = json.loads(text) if text else {}
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: deeply nested, hand-made JSON
         data = {}
     if not isinstance(data, dict):
         data = {}

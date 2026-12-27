@@ -107,7 +107,8 @@ def parse_nvidia_smi(text: str) -> Result:
         )
         sections.append(KeyValue(title, pairs))
         if mu is not None and mt:
-            sections.append(Gauge("Video memory", f"{mu:.0f} of {mt:.0f} MiB", mu / mt, Status.OK))
+            gauge_title = "Video memory" if len(rows) == 1 else f"GPU {i} video memory"
+            sections.append(Gauge(gauge_title, f"{mu:.0f} of {mt:.0f} MiB", mu / mt, Status.OK))
     overall = worst(*statuses)
     first = dict(zip(NVIDIA_FIELDS, rows[0]))
     summary = f"NVIDIA driver {first['driver_version'].strip()} is working."

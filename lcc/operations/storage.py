@@ -86,7 +86,8 @@ def build_free_space(entries: list[tuple[str, str, str, int, int, int]]) -> Resu
         return Result(Status.UNKNOWN, "No mounted drives were found.")
     gauges, rows, statuses = [], [], []
     for mount, device, fstype, total, used, free in entries:
-        frac = used / total if total else 0.0
+        # As df does: space reserved for the system (ext4 keeps 5%) is not free for you.
+        frac = used / (used + free) if used + free else 0.0
         st = usage_status(frac)
         statuses.append(st)
         gauges.append(Gauge(mount, f"{human_bytes(free)} free of {human_bytes(total)}", frac, st))
@@ -103,23 +104,32 @@ def build_free_space(entries: list[tuple[str, str, str, int, int, int]]) -> Resu
 _PSEUDO_FS = {"tmpfs", "devtmpfs", "squashfs", "overlay", "composefs", "erofs", "ramfs", "efivarfs"}
 
 
+def _familiar(mount: str) -> tuple[int, int, str]:
+    order = {"/": 0, "/home": 1, "/var": 2}
+    return (order.get(mount, 4 if mount.startswith("/sysroot") else 3), len(mount), mount)
+
+
 def run_free_space(_params, ctx) -> Result:
     import psutil
 
-    seen: set[tuple[str, int, int]] = set()
-    entries = []
+    by_fs: dict[tuple[str, int], tuple] = {}
     for part in psutil.disk_partitions(all=False):
-        if part.fstype in _PSEUDO_FS or part.mountpoint.startswith(("/proc", "/sys", "/run", "/snap")):
+        mount = part.mountpoint
+        hidden = mount.startswith(("/proc", "/sys", "/snap")) or (
+            mount.startswith("/run") and not mount.startswith("/run/media/"))  # USB drives, SD cards
+        if part.fstype in _PSEUDO_FS or hidden:
             continue
         try:
-            u = psutil.disk_usage(part.mountpoint)
+            u = psutil.disk_usage(mount)
         except OSError:
             continue
-        key = (part.device, u.total, u.used)
-        if key in seen:  # same filesystem mounted at several places (common on atomic systems)
-            continue
-        seen.add(key)
-        entries.append((part.mountpoint, part.device, part.fstype, u.total, u.used, u.free))
+        # The same filesystem is often mounted at several places (atomic systems: /, /var, /home,
+        # /sysroot). Show it once, under the most familiar name.
+        key = (part.device, u.total)
+        entry = (mount, part.device, part.fstype, u.total, u.used, u.free)
+        if key not in by_fs or _familiar(mount) < _familiar(by_fs[key][0]):
+            by_fs[key] = entry
+    entries = sorted(by_fs.values())
     result = build_free_space(entries)
     return Result(result.status, result.summary, result.sections,
                   technical="psutil.disk_partitions() + statvfs() on each mount point")

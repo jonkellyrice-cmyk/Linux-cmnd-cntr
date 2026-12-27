@@ -14,12 +14,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fedora: ["41", "42"]
+        # "latest" is always the newest Fedora release; 44 is the one before it (Bazzite may
+        # still be on it). Update the fixed number when it reaches end of life.
+        fedora: ["44", "latest"]
     container: registry.fedoraproject.org/fedora:${{ matrix.fedora }}
     steps:
       - name: Install build tools
         run: >
-          dnf -y install git make rpm-build rpmlint desktop-file-utils
+          dnf -y install git make rpm-build rpmlint desktop-file-utils libappstream-glib
           python3-devel python3-pip python3-setuptools python3-wheel
 
       - name: Checkout

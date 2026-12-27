@@ -142,7 +142,7 @@ class Destructive(unittest.TestCase):
         with approved("test.wipe"):
             svc = self.svc()
             _, token = svc.preview("test.wipe")
-            with mock.patch.object(service_mod.time, "time", return_value=time.time() + 121):
+            with mock.patch.object(service_mod.time, "monotonic", return_value=time.monotonic() + 121):
                 self.assertIn("2 minutes", self.refused(svc, token))
 
     # --- target revalidation -----------------------------------------------------------
@@ -168,14 +168,14 @@ class Destructive(unittest.TestCase):
             self.assertIn("waiting for the password", self.refused(svc, token))
 
     def test_preview_that_expired_during_the_password_prompt_refused(self):
-        created = time.time()
+        created = time.monotonic()
 
         class SlowGate(Gate):
             def authorize(self, title):
                 clock.return_value = created + 121  # the person took over two minutes
                 return True, "authorized"
 
-        with approved("test.wipe"), mock.patch.object(service_mod.time, "time", return_value=created) as clock:
+        with approved("test.wipe"), mock.patch.object(service_mod.time, "monotonic", return_value=created) as clock:
             svc = self.svc(SlowGate())
             _, token = svc.preview("test.wipe")
             self.assertIn("2 minutes", self.refused(svc, token))

@@ -125,6 +125,10 @@ class SelfTestDialog(QDialog):
         QGuiApplication.clipboard().setText(self.report_text)
         self.copy_button.setText("Copied ✓")
 
+    def buttons(self) -> list:
+        """For the gamepad: the buttons it may move between, left to right."""
+        return [self.stop_button, self.close_button, self.copy_button]
+
     def request_stop(self) -> None:
         self.job.stop = True
         self.stop_button.setEnabled(False)

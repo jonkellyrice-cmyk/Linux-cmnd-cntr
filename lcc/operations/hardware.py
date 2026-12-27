@@ -20,8 +20,12 @@ def parse_cpuinfo(text: str) -> Result:
             k, _, v = line.partition(":")
             d[k.strip()] = v.strip()
         procs.append(d)
+    # On ARM a last block (Hardware, Revision, Serial) describes the board, not a processor.
+    extra = {k: v for p in procs if "processor" not in p for k, v in p.items()}
+    procs = [p for p in procs if "processor" in p] or procs
     first = procs[0]
-    model = first.get("model name") or first.get("Model") or first.get("Hardware") or "Unknown processor"
+    model = (first.get("model name") or first.get("Model") or extra.get("Model") or first.get("Hardware")
+             or extra.get("Hardware") or "Unknown processor")
     sockets = {p.get("physical id", "0") for p in procs}
     cores = {(p.get("physical id", "0"), p.get("core id", str(i))) for i, p in enumerate(procs)}
     pairs = [

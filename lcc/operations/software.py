@@ -10,7 +10,8 @@ from lcc.core.registry import Category, Operation, Registry
 from lcc.operations._common import run_program
 
 FLATPAK_LIST_ARGS = ("list", "--app", "--columns=name,application,version,branch,installation")
-FLATPAK_UPDATES_ARGS = ("remote-ls", "--updates", "--app", "--columns=name,application,version")
+# No --app: runtimes (the Platform, the NVIDIA GL extensions) are updates too.
+FLATPAK_UPDATES_ARGS = ("remote-ls", "--updates", "--columns=name,application,version")
 
 
 def _tsv(text: str, width: int) -> list[tuple[str, ...]]:
@@ -68,7 +69,12 @@ def build_updates(os_info: Result | None, flatpak_rows: list[tuple[str, ...]] | 
                 status_text = f"Available: {sys_line}"
                 pending += 1
             else:
-                status_text = "No update found by the last automatic check"
+                # rpm-ostree only knows about a newer version after its own automatic check,
+                # which Bazzite leaves off (it updates with its own updater). So "nothing
+                # known" is not "up to date".
+                status_text = ("Not known: no automatic check has reported one. "
+                               "Update the System shows what is available.")
+                unknown = True
             sections.append(KeyValue("System", (("System update", status_text),)))
         elif os_info.status is not Status.UNSUPPORTED:
             unknown = True
@@ -76,7 +82,8 @@ def build_updates(os_info: Result | None, flatpak_rows: list[tuple[str, ...]] | 
     if flatpak_rows is not None:
         pending += len(flatpak_rows)
         if flatpak_rows:
-            sections.append(Table("App updates available", ("App", "App ID", "New version"), tuple(flatpak_rows)))
+            sections.append(Table("App and runtime updates available", ("Name", "ID", "New version"),
+                                  tuple(flatpak_rows)))
         else:
             sections.append(KeyValue("Apps", (("App updates", "All apps are up to date"),)))
     else:
@@ -87,7 +94,7 @@ def build_updates(os_info: Result | None, flatpak_rows: list[tuple[str, ...]] | 
     if pending:
         return Result(Status.WARNING, f"{pending} update(s) available.", tuple(sections))
     if unknown:
-        return Result(Status.UNKNOWN, "Some updates could not be checked.", tuple(sections))
+        return Result(Status.UNKNOWN, "Some updates could not be checked; see below.", tuple(sections))
     return Result(Status.OK, "Everything is up to date.", tuple(sections))
 
 
@@ -150,7 +157,10 @@ def parse_flatpak_info(app: str, text: str) -> Result:
         if not line.strip():
             continue
         m = _INFO_LINE.match(line)
-        if m and (pairs or heading):
+        if m and m.group(1).strip() == "ID" and not heading:
+            heading = app  # no name line: keep the ID as a detail
+            pairs.append((m.group(1).strip(), m.group(2).strip()))
+        elif m and (pairs or heading):
             pairs.append((m.group(1).strip(), m.group(2).strip()))
         elif not heading:
             heading = line.strip()

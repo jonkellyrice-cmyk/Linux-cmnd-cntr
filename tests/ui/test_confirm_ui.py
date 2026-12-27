@@ -155,3 +155,55 @@ class ConfirmFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_QT, f"PySide6 not available: {QT_ERROR}")
+class OneAtATime(unittest.TestCase):  # audit 2026-12-27
+    def setUp(self):
+        from lcc.core.audit import NullAuditLog
+        from lcc.core.model import Effect, Result, RiskLevel, Status
+        from lcc.core.registry import Category, Operation, Registry, Reversibility
+        from lcc.core.service import OperationService
+        from lcc.ui.main_window import MainWindow
+        self.app = QApplication.instance() or QApplication([])
+        self.ran = []
+        reg = Registry()
+        for name in ("a", "b"):
+            reg.register(Operation(f"demo.{name}", f"Demo {name}", Category.MAINTENANCE, "Changes a demo thing.",
+                                   RiskLevel.MODERATE, (Effect.CHANGES_APPS,),
+                                   lambda p, c, n=name: self.ran.append(n) or Result(Status.OK, "Changed."),
+                                   reversible=Reversibility.UNDO,
+                                   preview=lambda p, c: Result(Status.WARNING, "Would change."),
+                                   fingerprint=lambda p, c: "same", undo_hint="u"))
+        self.service = OperationService(reg, None, NullAuditLog(), max_risk=RiskLevel.MODERATE)
+        self.win = MainWindow(reg, self.service)
+        self.win.show()
+
+    def tearDown(self):
+        if self.win.confirm_dialog is not None:
+            self.win.confirm_dialog.reject()
+        self.win.ask_to_close = lambda titles: True
+        self.win.close()
+
+    def wait(self, cond, seconds=5):
+        return _spin_until(cond, int(seconds * 1000))
+
+    def test_second_preview_waits_for_the_first(self):
+        self.win.run_operation("demo.a")
+        self.win.run_operation("demo.b")  # while a's preview is being made
+        self.assertTrue(self.wait(lambda: self.win.confirm_dialog is not None))
+        self.wait(lambda: False, 0.3)
+        from lcc.ui.confirm_dialog import ConfirmDialog
+        dialogs = [w for w in self.app.topLevelWidgets() if isinstance(w, ConfirmDialog) and w.isVisible()]
+        self.assertEqual(len(dialogs), 1)
+        self.assertEqual(self.win.confirm_dialog.op.id, "demo.a")
+        self.assertEqual(self.ran, [])
+
+    def test_closing_during_a_change_asks_first(self):
+        asked = []
+        self.win.running.add("demo.a")
+        self.win.ask_to_close = lambda titles: asked.append(titles) or False
+        self.win.close()
+        self.assertTrue(self.win.isVisible())
+        self.assertEqual(asked, [["Demo a"]])
+        self.win.running.discard("demo.a")

@@ -81,7 +81,11 @@ RPM_OSTREE_ARGS = ("status", "--json")
 def _image(dep: dict) -> str:
     ref = dep.get("container-image-reference") or dep.get("origin") or "—"
     # "ostree-image-signed:docker://ghcr.io/ublue-os/bazzite-nvidia:stable" -> "ghcr.io/ublue-os/bazzite-nvidia:stable"
-    return ref.split("://", 1)[-1]
+    # "ostree-unverified-registry:ghcr.io/ublue-os/bazzite:stable" -> "ghcr.io/ublue-os/bazzite:stable"
+    if "://" in ref:
+        return ref.split("://", 1)[1]
+    head, sep, rest = ref.partition(":")
+    return rest if sep and head.startswith("ostree-") else ref
 
 
 def parse_rpm_ostree(text: str) -> Result:
@@ -132,17 +136,39 @@ def run_deployments(_params, ctx) -> Result:
 
 # ---------------------------------------------------------------- recent warnings
 
-JOURNAL_ARGS = ("--boot", "--priority=warning", "--output=json", "--lines=200", "--no-pager", "--quiet")
+# No --quiet: without it journalctl says (on stderr) when it cannot read the system journal.
+JOURNAL_ARGS = ("--boot", "--priority=warning", "--output=json", "--lines=200", "--no-pager")
+LIMITED_JOURNAL = "not seeing messages from other users and the system"
+LIMITED_NOTE = ("Only your own messages could be read: your account is not allowed to read the "
+                "system's log, so this says nothing about the system.")
 _PRIORITY = {0: "Emergency", 1: "Alert", 2: "Critical", 3: "Error", 4: "Warning"}
 
 
 def _msg(value) -> str:
-    if isinstance(value, list):  # journal stores non-UTF-8 messages as byte arrays
-        try:
+    if value is None:  # journalctl leaves out fields over 4096 bytes unless asked for --all
+        return "(message too long to show)"
+    if isinstance(value, list):
+        if all(isinstance(v, str) for v in value):  # the field was set more than once
+            return " / ".join(value)
+        try:  # journal stores non-UTF-8 messages as byte arrays
             return bytes(value).decode("utf-8", "replace")
         except (TypeError, ValueError):
             return "(unreadable message)"
-    return str(value or "")
+    return str(value)
+
+
+def _when(entry) -> str:
+    """Day and time: the computer may have been running for days."""
+    ts = int(entry.get("__REALTIME_TIMESTAMP", 0)) / 1e6
+    return dt.datetime.fromtimestamp(ts).strftime("%a %d %b %H:%M:%S") if ts else "—"
+
+
+def limited(result: Result, stderr: str) -> Result:
+    """journalctl reads only the user's own journal: an empty or clean result means nothing."""
+    if LIMITED_JOURNAL not in stderr:
+        return result
+    status = Status.UNKNOWN if result.status is Status.OK else result.status
+    return Result(status, f"{LIMITED_NOTE} {result.summary}", result.sections)
 
 
 def parse_journal(text: str) -> Result:
@@ -150,14 +176,13 @@ def parse_journal(text: str) -> Result:
     errors = 0
     for line in text.splitlines():
         line = line.strip()
-        if not line:
+        if not line or line.startswith("-- "):  # "-- No entries --" (printed without --quiet)
             continue
         e = json.loads(line)
         prio = int(e.get("PRIORITY", 4))
-        ts = int(e.get("__REALTIME_TIMESTAMP", 0)) / 1e6
-        when = dt.datetime.fromtimestamp(ts).strftime("%H:%M:%S") if ts else "—"
+        when = _when(e)
         comp = e.get("SYSLOG_IDENTIFIER") or e.get("_COMM") or e.get("_SYSTEMD_UNIT") or "system"
-        msg = _msg(e.get("MESSAGE")).strip().replace("\n", " ")
+        msg = _msg(e.get("MESSAGE", "")).strip().replace("\n", " ")
         if len(msg) > 300:
             msg = msg[:297] + "…"
         rows.append((when, _PRIORITY.get(prio, str(prio)), str(comp), msg))
@@ -177,8 +202,8 @@ def parse_journal(text: str) -> Result:
 
 
 def run_recent_warnings(_params, ctx) -> Result:
-    r = run_program(ctx, "journalctl", JOURNAL_ARGS, lambda r: parse_journal(r.stdout), timeout=20)
-    return r
+    return run_program(ctx, "journalctl", JOURNAL_ARGS, lambda r: limited(parse_journal(r.stdout), r.stderr),
+                       timeout=20)
 
 
 # ---------------------------------------------------------------- failed services
@@ -190,9 +215,9 @@ def build_failed_units(units) -> Result:
     rows = [(u[0], u[1], u[4]) for u in units]
     rows.sort()
     if not rows:
-        return Result(Status.OK, "No system services have failed.")
-    return Result(Status.WARNING, f"{len(rows)} system service(s) have failed.",
-                  (Table("Failed services", ("Service", "Description", "State"), tuple(rows),
+        return Result(Status.OK, "No system services or other units have failed.")
+    return Result(Status.WARNING, f"{len(rows)} system service(s) or other unit(s) have failed.",
+                  (Table("Failed services and units", ("Unit", "Description", "State"), tuple(rows),
                          tuple(Status.FAILED for _ in rows)),))
 
 
@@ -210,7 +235,7 @@ def run_services_failed(_params, ctx) -> Result:
 # ---------------------------------------------------------------- logs for one service (Phase 2)
 
 _ALL_PRIORITIES = {**_PRIORITY, 5: "Notice", 6: "Info", 7: "Debug"}
-SERVICE_LOG_ARGS = ("--boot", "--output=json", "--lines=200", "--no-pager", "--quiet")
+SERVICE_LOG_ARGS = ("--boot", "--output=json", "--lines=200", "--no-pager")
 SERVICE_PARAMS = ParamSchema((Identifier("unit", "Service", SYSTEMD_UNIT),))
 MAX_LISTED_SERVICES = 1000
 
@@ -247,13 +272,12 @@ def parse_service_journal(unit: str, text: str) -> Result:
     problems = 0
     for line in text.splitlines():
         line = line.strip()
-        if not line:
+        if not line or line.startswith("-- "):  # "-- No entries --" (printed without --quiet)
             continue
         e = json.loads(line)
         prio = int(e.get("PRIORITY", 6))
-        ts = int(e.get("__REALTIME_TIMESTAMP", 0)) / 1e6
-        when = dt.datetime.fromtimestamp(ts).strftime("%H:%M:%S") if ts else "—"
-        msg = _msg(e.get("MESSAGE")).strip().replace("\n", " ")
+        when = _when(e)
+        msg = _msg(e.get("MESSAGE", "")).strip().replace("\n", " ")
         if len(msg) > 300:
             msg = msg[:297] + "…"
         rows.append((when, _ALL_PRIORITIES.get(prio, str(prio)), msg))
@@ -273,7 +297,7 @@ def parse_service_journal(unit: str, text: str) -> Result:
 
 def run_service_logs(params, ctx) -> Result:
     unit = params["unit"]
-    return run_program(ctx, "journalctl", service_log_args(unit), lambda r: parse_service_journal(unit, r.stdout),
+    return run_program(ctx, "journalctl", service_log_args(unit), lambda r: limited(parse_service_journal(unit, r.stdout), r.stderr),
                        timeout=20)
 
 

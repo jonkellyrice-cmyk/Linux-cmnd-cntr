@@ -95,8 +95,18 @@ class Parsing(unittest.TestCase):
         self.assertEqual(got[("org.gimp.GIMP", "Just me")], "beef01")
         self.assertEqual(got[("org.gimp.GIMP", "All users")], "beef02")
 
-    def test_rollback_with_waiting_update_cancels_it(self):
+    def test_rollback_with_waiting_update_goes_to_previous(self):
+        # Staged 1215, running 1208, previous 1201 (Bazzite after an automatic update):
+        # rpm-ostree makes the first deployment after the running one the default.
         target, what = m.rollback_target(json.loads(STATUS))
+        self.assertEqual(target["version"], "42.20261201")
+        self.assertIn("previous version", what)
+        self.assertIn("waiting for a restart is not used", what)
+
+    def test_rollback_with_waiting_update_and_no_previous_cancels_it(self):
+        data = json.loads(STATUS)
+        data["deployments"] = data["deployments"][:2]
+        target, what = m.rollback_target(data)
         self.assertTrue(target["booted"])
         self.assertIn("cancelled", what)
 
@@ -106,6 +116,7 @@ class Parsing(unittest.TestCase):
         target, what = m.rollback_target(data)
         self.assertEqual(target["checksum"], "ccc")
         self.assertIn("previous version", what)
+        self.assertNotIn("waiting", what)
 
     def test_rollback_with_nothing_to_go_back_to(self):
         data = json.loads(STATUS)
@@ -257,6 +268,23 @@ class OtherPlatforms(unittest.TestCase):
         finally:
             svc.shutdown()
         self.assertEqual(ex.changing_calls(), [])
+
+
+
+class TimeoutsOfChanges(unittest.TestCase):  # audit 2026-12-27
+    def test_a_change_that_runs_out_of_time_is_unknown_not_failed(self):
+        from lcc.backends.exec import ExecResult
+        from lcc.operations._common import run_program
+
+        class Slow:
+            def run(self, name, args, timeout):
+                return ExecResult((name, *args), -9, "", "", timed_out=True)
+        ctx = Ctx(Slow())
+        changing = run_program(ctx, "rpm-ostree", ("upgrade",), lambda r: None, timeout=5, changes=True)
+        self.assertIs(changing.status, Status.UNKNOWN)
+        self.assertIn("Check before trying again", changing.summary)
+        reading = run_program(ctx, "rpm-ostree", ("status",), lambda r: None, timeout=5)
+        self.assertIs(reading.status, Status.FAILED)
 
 
 if __name__ == "__main__":

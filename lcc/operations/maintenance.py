@@ -79,18 +79,22 @@ def parse_status(text: str) -> dict:
 def rollback_target(data: dict) -> tuple[dict | None, str]:
     """What `rpm-ostree rollback` would make the default, and a plain description.
 
-    rpm-ostree's rule: if an update is waiting (the running version is not first in the
-    list), rollback cancels it and keeps the running version; otherwise the previous
-    version becomes the default."""
+    rpm-ostree's rule (it asks libostree for the "pending" and "rollback" deployments): the
+    rollback deployment is the first one listed *after* the running one, and it becomes the
+    default. Only when there is none, but something waits *before* the running one (a staged
+    update), does the running version go back on top, so the waiting update is not used."""
     deps = data["deployments"]
     booted = next((i for i, d in enumerate(deps) if d.get("booted")), None)
     if booted is None:
         return None, "The running system version could not be found."
+    if booted + 1 < len(deps):
+        what = "The previous version is used again after the next restart."
+        if booted > 0:
+            what += " The update waiting for a restart is not used."
+        return deps[booted + 1], what
     if booted > 0:
         return deps[booted], "The waiting update is cancelled; the current version keeps being used."
-    if len(deps) < 2:
-        return None, "There is no previous system version to go back to."
-    return deps[1], "The previous version is used again after the next restart."
+    return None, "There is no previous system version to go back to."
 
 
 def _version(d: dict) -> str:
@@ -150,7 +154,7 @@ def fingerprint_update_apps(_params, ctx) -> str:
 def run_update_apps(_params, ctx) -> Result:
     return run_program(ctx, "flatpak", update_apps_args(),
                        _changed("flatpak", "Apps updated.", "Nothing needed updating.", "Nothing to do"),
-                       timeout=LONG)
+                       timeout=LONG, changes=True)
 
 
 # ---------------------------------------------------------------- install an app
@@ -190,7 +194,7 @@ def fingerprint_install(params, ctx) -> str:
 def run_install(params, ctx) -> Result:
     app = params["app"]
     return run_program(ctx, "flatpak", install_args(app), _changed("flatpak", f"{app} is installed."),
-                       timeout=LONG)
+                       timeout=LONG, changes=True)
 
 
 # ---------------------------------------------------------------- remove an app
@@ -233,7 +237,7 @@ def fingerprint_remove(params, ctx) -> str:
 def run_remove(params, ctx) -> Result:
     app, scope = params["app"], params["scope"]
     return run_program(ctx, "flatpak", uninstall_args(app, scope), _changed("flatpak", f"{app} was removed."),
-                       timeout=600)
+                       timeout=600, changes=True)
 
 
 # ---------------------------------------------------------------- system update
@@ -278,7 +282,7 @@ def run_system_update(_params, ctx) -> Result:
     return run_program(ctx, "rpm-ostree", SYSTEM_UPDATE_ARGS,
                        _changed("rpm-ostree", "The update is installed. Restart to use it.",
                                 "No newer system version is available.", "No upgrade available"),
-                       timeout=LONG)
+                       timeout=LONG, changes=True)
 
 
 # ---------------------------------------------------------------- system rollback
@@ -298,7 +302,7 @@ def preview_system_rollback(_params, ctx) -> Result:
             ("Running now", _version(booted)),
             ("Used after the next restart", _version(target)),
             ("Image", _image(target)),
-            ("To undo", "Roll back again before restarting"),
+            ("To undo", "Run this again before restarting; the version running now is then kept"),
         )),))
     return run_program(ctx, "rpm-ostree", RPM_OSTREE_ARGS, parse, timeout=30)
 
@@ -307,7 +311,7 @@ def run_system_rollback(_params, ctx) -> Result:
     if (no := image_only(ctx)) is not None:  # Phase 6: rpm-ostree systems only
         return no
     return run_program(ctx, "rpm-ostree", SYSTEM_ROLLBACK_ARGS,
-                       _changed("rpm-ostree", "Done. The change takes effect after the next restart."), timeout=300)
+                       _changed("rpm-ostree", "Done. The change takes effect after the next restart."), timeout=300, changes=True)
 
 
 # ---------------------------------------------------------------- cache clean-up (low)
@@ -317,7 +321,7 @@ def run_clean_cache(_params, ctx) -> Result:
         return no
     return run_program(ctx, "rpm-ostree", CLEAN_CACHE_ARGS,
                        _changed("rpm-ostree", "Cached package lists were removed. They are downloaded again "
-                                              "when needed."), timeout=300)
+                                              "when needed."), timeout=300, changes=True)
 
 
 # ---------------------------------------------------------------- registration

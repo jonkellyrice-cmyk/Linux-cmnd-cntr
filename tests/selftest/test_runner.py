@@ -126,6 +126,17 @@ class Outcomes(Fixture):
         self.assertEqual(c["Program: rpm-ostree"].outcome, WORKS)
         self.assertEqual(c["Program: pkcon"].outcome, NOT_HERE)
 
+    def test_a_broken_gate_is_found_without_changing_anything(self):  # audit 2026-12-27
+        from lcc.core import service as service_mod
+        real_ran = list(self.ran)
+        # Break the gate: confirmation is no longer needed for anything.
+        with mock.patch.object(service_mod, "CONFIRM_AT", RiskLevel.DESTRUCTIVE):
+            report, _ = self.run_all(RiskLevel.HIGH)
+        c = self.by_name(report)["Changes need a confirmation"]
+        self.assertEqual(c.outcome, FAILED)
+        self.assertIn("nothing was changed", c.why)
+        self.assertEqual([r for r in self.ran if r not in real_ran and r != "read"], [])
+
     def test_order_is_app_connections_operations_previews_safety(self):
         report, _ = self.run_all()
         sections = []
@@ -245,7 +256,7 @@ class ServiceCheckPreview(Fixture):
             lambda p, c: Result(Status.OK, "x"), reversible=Reversibility.NONE,
             preview=lambda p, c: seen.append(dict(p)) or Result(Status.OK, "would"),
             params=ParamSchema((Choice("app", "App", ("one", "two")), Choice("scope", "Scope", ("all", "me")))),
-            choices=lambda c: {"app": [("two", "Two")]}))
+            choices=lambda c: {"app": [("two", "Two")]}, fingerprint=lambda p, c: "same"))
         result, _target = self.service().check_preview("t.scoped")
         self.assertEqual(seen, [{"app": "two", "scope": "all"}])
         self.assertEqual(result.summary, "would")
@@ -277,6 +288,18 @@ class Privacy(unittest.TestCase):
         self.assertEqual(values["deskpc"], "[computer name]")
         self.assertEqual(values["example.org"], "[network domain]")
         self.assertEqual(values["al"], "[user]")
+
+    def test_real_name_and_search_domains_are_hidden(self):  # audit 2026-12-27
+        import pwd
+        entry = mock.Mock(pw_gecos="Ada Lovelace,,,")
+        resolv = "nameserver 192.168.1.1\nsearch corp.example.com lan\n"
+        with mock.patch.object(pwd, "getpwuid", return_value=entry), \
+                mock.patch("pathlib.Path.read_text", return_value=resolv):
+            values = runner.personal_values()
+        self.assertEqual(values["Ada Lovelace"], "[name]")
+        self.assertEqual(values["Lovelace"], "[name]")
+        self.assertEqual(values["corp.example.com"], "[network domain]")
+        self.assertNotIn("lan", values)
 
     def test_program_output_is_left_out_unless_it_is_an_error(self):
         unclear = Result(Status.UNKNOWN, "The output could not be understood.", technical="lsblk -J",

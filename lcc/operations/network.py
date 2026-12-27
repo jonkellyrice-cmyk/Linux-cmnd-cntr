@@ -68,6 +68,9 @@ def build_adapters(text: str) -> Result:
                                             tuple(rows), tuple(statuses)),))
 
 
+_SHARED = ipaddress.ip_network("100.64.0.0/10")  # carrier-grade NAT; Tailscale uses it too
+
+
 def _scope(addr: str) -> str:
     try:
         ip = ipaddress.ip_address(addr)
@@ -77,6 +80,8 @@ def _scope(addr: str) -> str:
         return "This computer only"
     if ip.is_link_local:
         return "Local link only"
+    if ip.version == 4 and ip in _SHARED:
+        return "Provider or VPN network (e.g. Tailscale)"
     if ip.is_private:
         return "Home/office network"
     return "Internet (public)"
@@ -90,8 +95,10 @@ def build_ip(text: str) -> Result:
             fam = "IPv4" if a.get("family") == "inet" else "IPv6" if a.get("family") == "inet6" else a.get("family", "?")
             local = a.get("local", "")
             rows.append((i.get("ifname", "?"), fam, f"{local}/{a.get('prefixlen', '')}", _scope(local),
-                         "Automatic (DHCP)" if a.get("dynamic") else "Fixed"))
+                         "Automatic" if a.get("dynamic") else "Fixed"))
     v4 = [r for r in rows if r[1] == "IPv4"]
+    # Prefer the home/office address over a VPN or public one.
+    v4.sort(key=lambda r: r[3] != "Home/office network")
     summary = f"Main address: {v4[0][2].split('/')[0]}" if v4 else "No IPv4 address is assigned."
     return Result(Status.OK if v4 else Status.WARNING, summary,
                   (Table("IP addresses", ("Adapter", "Kind", "Address", "Reachable from", "Assigned"), tuple(rows)),))
@@ -181,20 +188,27 @@ _CONNECTIVITY = {
 }
 
 
-def build_connectivity(value: int, check_enabled: bool | None) -> Result:
+def build_connectivity(value: int, check_enabled: bool | None, check_available: bool | None = True) -> Result:
     label, st, summary = _CONNECTIVITY.get(int(value), _CONNECTIVITY[0])
+    if int(value) == 4 and (check_enabled is False or check_available is False):
+        # With checks off, NetworkManager says "connected" whenever a network is up.
+        label, st = "Not checked", Status.UNKNOWN
+        summary = ("Connected to a network. Whether the internet can be reached was not checked: "
+                   "NetworkManager's connection checks are off.")
     pairs = (("Internet", label),
              ("Automatic connection checks", {True: "On", False: "Off", None: "Unknown"}[check_enabled]))
     return Result(st, summary, (KeyValue("Connection", pairs),))
 
 
 def run_connectivity(_params, ctx) -> Result:
-    technical = "D-Bus: org.freedesktop.NetworkManager properties Connectivity, ConnectivityCheckEnabled"
+    technical = ("D-Bus: org.freedesktop.NetworkManager properties Connectivity, ConnectivityCheckEnabled, "
+                 "ConnectivityCheckAvailable")
     try:
         props = ctx.system_bus.get_all(NM, "/org/freedesktop/NetworkManager", NM)
     except DBusUnavailable as exc:
         return dbus_unavailable(exc, "NetworkManager", technical)
-    r = build_connectivity(props.get("Connectivity", 0), props.get("ConnectivityCheckEnabled"))
+    r = build_connectivity(props.get("Connectivity", 0), props.get("ConnectivityCheckEnabled"),
+                           props.get("ConnectivityCheckAvailable"))
     return Result(r.status, r.summary, r.sections, technical=technical)
 
 
