@@ -39,7 +39,7 @@ Recommends:     SDL3
 %description
 A point-and-click command center for Linux. Each task is a named button with
 a plain-English explanation and a safety label from read-only to high.
-Changes are previewed, confirmed and authorised by Polkit; nothing
+Changes are previewed, confirmed and authorized by Polkit; nothing
 destructive is enabled. Includes a one-button self-test.
 
 %prep
