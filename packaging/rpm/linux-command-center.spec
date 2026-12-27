@@ -22,6 +22,7 @@ BuildRequires:  python3-pip
 BuildRequires:  python3-setuptools
 BuildRequires:  python3-wheel
 BuildRequires:  desktop-file-utils
+BuildRequires:  libappstream-glib
 
 Requires:       python3 >= 3.11
 Requires:       python3-pyside6
@@ -36,9 +37,10 @@ Recommends:     flatpak
 Recommends:     SDL3
 
 %description
-A point-and-click command center for Linux. Each task is a named button with a plain-English
-explanation and a safety label from read-only to high. Changes are previewed, confirmed and
-authorised by Polkit; nothing destructive is enabled. Includes a one-button self-test.
+A point-and-click command center for Linux. Each task is a named button with
+a plain-English explanation and a safety label from read-only to high.
+Changes are previewed, confirmed and authorised by Polkit; nothing
+destructive is enabled. Includes a one-button self-test.
 
 %prep
 %autosetup -n Linux-cmnd-cntr-%{version}
@@ -49,14 +51,18 @@ authorised by Polkit; nothing destructive is enabled. Includes a one-button self
 %install
 %{python3} -m pip install --no-deps --no-build-isolation --no-index --no-compile \
     --root %{buildroot} --prefix %{_prefix} dist/*.whl
-rm -f %{buildroot}%{python3_sitelib}/linux_command_center-%{version}.dist-info/direct_url.json
-sed -i '/direct_url.json/d' %{buildroot}%{python3_sitelib}/linux_command_center-%{version}.dist-info/RECORD
+# As Fedora's %%pyproject_install does: the files belong to RPM, so pip must not think it can
+# uninstall them (no RECORD), and INSTALLER says rpm.
+distinfo=%{buildroot}%{python3_sitelib}/linux_command_center-%{version}.dist-info
+rm -f "$distinfo/direct_url.json" "$distinfo/RECORD" "$distinfo/REQUESTED"
+echo rpm > "$distinfo/INSTALLER"
 install -Dpm 0644 data/io.github.jonkellyrice.LinuxCommandCenter.desktop \
     %{buildroot}%{_datadir}/applications/io.github.jonkellyrice.LinuxCommandCenter.desktop
 install -Dpm 0644 data/io.github.jonkellyrice.LinuxCommandCenter.metainfo.xml \
     %{buildroot}%{_metainfodir}/io.github.jonkellyrice.LinuxCommandCenter.metainfo.xml
 
 %check
+appstream-util validate-relax --nonet %{buildroot}%{_metainfodir}/io.github.jonkellyrice.LinuxCommandCenter.metainfo.xml
 desktop-file-validate %{buildroot}%{_datadir}/applications/io.github.jonkellyrice.LinuxCommandCenter.desktop
 PYTHONPATH=%{buildroot}%{python3_sitelib} %{python3} -c "import lcc.core.service, lcc.selftest.report"
 

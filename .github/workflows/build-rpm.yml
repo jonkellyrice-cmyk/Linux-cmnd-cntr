@@ -24,6 +24,8 @@ jobs:
 
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Build the source RPM
         run: |
@@ -38,14 +40,19 @@ jobs:
 
       # The container is thrown away, so installing here is safe. This proves every dependency
       # exists in Fedora and that the installed app starts. In a container the self-test finds
-      # problems (no system bus), so exit code 1 is expected; anything else is a crash.
+      # problems (no system bus), so exit code 1 is expected; 2 means the self-test crashed, and
+      # the report's first line must be there.
       - name: Install it and run its self-test
         run: |
           dnf -y install out/noarch/*.rpm
+          python3 -c "import PySide6.QtWidgets, lcc.ui.app, lcc.selftest.cli"
           set +e
-          QT_QPA_PLATFORM=offscreen linux-command-center --self-test
+          QT_QPA_PLATFORM=offscreen linux-command-center --self-test > report.md
           code=$?
+          set -e
+          cat report.md
           [ "$code" -eq 0 ] || [ "$code" -eq 1 ]
+          grep -q "^# Linux Command Center: self-test report" report.md
 
       - name: Keep the RPM
         uses: actions/upload-artifact@v4
