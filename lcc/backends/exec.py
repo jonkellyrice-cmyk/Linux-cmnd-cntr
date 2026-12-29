@@ -194,3 +194,72 @@ class Executor:
             timed_out=timed_out,
             truncated=truncated[0],
         )
+
+
+# ---------------------------------------------------------------- Terminal Commands
+# The one place a visible terminal window is opened, for lcc.core.terminal_commands only (tests
+# check that): it shows the command, runs it as the person in bash, and stays open until they
+# press Enter. The terminal and bash must pass the same checks as any allowlisted program.
+
+TERMINALS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
+    # name: (candidate paths, arguments that come before the command)
+    "konsole": (("/usr/bin/konsole",), ("-e",)),
+    "ptyxis": (("/usr/bin/ptyxis",), ("--new-window", "--")),
+}
+TERMINAL_SHELL = ("/usr/bin/bash", "/bin/bash")
+_TERMINAL_ENV = ("DISPLAY", "WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP",
+                 "XDG_CONFIG_DIRS", "XDG_CONFIG_HOME", "KDE_FULL_SESSION", "KDE_SESSION_VERSION", "USER", "LOGNAME")
+
+
+class NoTerminal(Exception):
+    """No trusted terminal app is installed: the command can still be copied."""
+
+
+def find_terminal() -> tuple[str, str, tuple[str, ...]] | None:
+    """(name, path, arguments) of the first trusted terminal app, or None."""
+    for name, (paths, before) in TERMINALS.items():
+        for path in paths:
+            if is_trusted_executable(path):
+                return name, path, before
+    return None
+
+
+def terminal_script(command: str) -> str:
+    """What bash runs in the window: show the command, run it, say how it ended, wait for Enter."""
+    import shlex
+    return (f"printf 'Running: %s\\n\\n' {shlex.quote(command)}\n"
+            f"{command}\n"
+            "status=$?\necho\n"
+            "if [ \"$status\" -eq 0 ]; then echo 'Finished.'; "
+            "else echo \"It stopped with an error (exit code $status).\"; fi\n"
+            "read -r -p 'Press Enter to close this window. ' _\n")
+
+
+def terminal_argv(command: str, terminal: tuple[str, str, tuple[str, ...]] | None = None,
+                  shell: str | None = None) -> list[str]:
+    found = terminal or find_terminal()
+    if found is None:
+        raise NoTerminal("no terminal app (Konsole or Ptyxis) is installed")
+    bash = shell or next((p for p in TERMINAL_SHELL if is_trusted_executable(p)), None)
+    if bash is None:
+        raise NoTerminal("bash is not installed")
+    _name, path, before = found
+    return [path, *before, bash, "-c", terminal_script(check_args([command])[0])]
+
+
+def terminal_env(parent: dict[str, str] | None = None) -> dict[str, str]:
+    parent = os.environ if parent is None else parent
+    env = build_env(parent)
+    env.update({k: parent[k] for k in _TERMINAL_ENV if k in parent})
+    env["PATH"] = "/usr/local/bin:" + _FIXED_ENV["PATH"]  # the app's own command is in /usr/local/bin
+    return env
+
+
+def open_terminal(command: str) -> str:
+    """Open a terminal window running `command` (see terminal_script). Returns the terminal's name."""
+    found = find_terminal()
+    argv = terminal_argv(command, found)
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            env=terminal_env(), shell=False, close_fds=True, start_new_session=True)
+    threading.Thread(target=proc.wait, daemon=True).start()  # collect it when the window closes
+    return found[0] if found else "terminal"

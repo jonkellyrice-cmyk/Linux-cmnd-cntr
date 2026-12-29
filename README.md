@@ -49,6 +49,17 @@ Favourites and recents are kept in `~/.config/linux-command-center/prefs.json`.
 
 "Check for Updates" contacts the internet to look for app updates; it installs nothing.
 
+## Terminal Commands
+
+The **Terminal Commands** button (beside Self-Test) lists ready-made commands, such as updating
+this app. Each one has **Run in Terminal**, which opens a terminal window (Konsole, or Ptyxis)
+that shows the command, runs it and stays open until you press Enter, and **Copy**, to paste it
+yourself. A command that needs something specific shows a form: each field offers known choices
+in a drop-down and also accepts typed text, and the line below shows exactly what will run.
+Anything typed into a field is inserted as one plain value, never as more commands. Commands
+marked “asks for your password” use `sudo`, which asks in the terminal; the app itself never sees
+your password and never runs as administrator.
+
 ## Safety model
 
 Operations are classified from 0 (read-only) to 4 (destructive). The classification lives in the
@@ -182,7 +193,9 @@ adds it to the app menu. Its libraries (Qt's core modules from PySide6, psutil, 
 exact versions in `packaging/requirements.lock`, downloaded from PyPI and checked against the hashes
 there; nothing is built from source except the app itself. The code goes into a root-owned folder,
 `/usr/local/lib/linux-command-center`, so no ordinary user can change it. Run it again to update;
-if an update fails, the copy you had keeps working. `sudo ./packaging/uninstall.sh` removes it and
+if an update fails, the copy you had keeps working. After the first install you can update from the
+app: **Terminal Commands → Update Linux Command Center → Run in Terminal**. It opens a terminal that
+runs the same `git pull` and installer, and asks for your password there. `sudo ./packaging/uninstall.sh` removes it and
 keeps your settings.
 
 - Use plain `sudo`, not `sudo -E` (the installer also tells pip to ignore your settings).

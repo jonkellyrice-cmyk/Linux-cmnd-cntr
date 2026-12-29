@@ -63,6 +63,17 @@ class NoEscalationPaths(unittest.TestCase):
         self.assertFalse({"sh", "bash", "sudo", "pkexec", "su", "doas", "systemctl", "env", "busctl",
                           "dbus-send", "gdbus"} & set(ex.ALLOWED_PROGRAMS))
 
+    def test_only_terminal_commands_open_a_terminal(self):
+        """A visible terminal is opened only by lcc.core.terminal_commands, with a command it built
+        from its fixed list; no operation, no D-Bus code and no UI code opens one directly."""
+        names = {"open_terminal", "terminal_argv", "terminal_script"}
+        users = {name for name, tree in _sources()
+                 if any((isinstance(n, ast.Attribute) and n.attr in names) or (isinstance(n, ast.Name) and n.id in names)
+                        or (isinstance(n, ast.alias) and n.name in names) for n in ast.walk(tree))}
+        self.assertEqual(users, {"lcc/backends/exec.py", "lcc/core/terminal_commands.py"})
+        self.assertEqual(set(ex.TERMINALS), {"konsole", "ptyxis"})
+        self.assertFalse(set(ex.TERMINALS) & set(ex.ALLOWED_PROGRAMS))  # not usable as ordinary programs
+
     def test_only_service_operations_reach_the_systemd_control(self):
         users = {name for name, tree in _sources()
                  if any(isinstance(n, ast.Attribute) and n.attr == "systemd_control" for n in ast.walk(tree))}
