@@ -41,9 +41,7 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
 4. **No shell.** `lcc/backends/exec.py` runs only programs on its allowlist, from fixed absolute
    paths that must be root-owned and not group/world-writable, and so must every folder above the
    real file. It passes argument lists directly,
-   with a rebuilt environment, a time limit and an output cap. The allowlist has one privilege
-   tool, `pkexec`, for one use: the app's updater, which only runs its fixed root-owned helper with
-   a full commit ID (see “Privileged work”). (`tests/backends/test_exec.py`, `tests/security/`)
+   with a rebuilt environment, a time limit and an output cap. (`tests/backends/test_exec.py`)
 5. **Honest results.** Every outcome is OK, Warning, Failed, Not supported or Unknown. Missing
    tools or services report "Not supported", never "healthy". A result that could not actually be
    checked is Unknown, never OK: a log the account may not read, a system update rpm-ostree has
@@ -182,8 +180,7 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
 
 ## Privileged work
 
-The app never runs as root or handles a password. One root helper exists, for updating the app
-itself (“Self-update” below); nothing else runs as root.
+No root helper exists, and the app never runs as root or handles a password.
 
 Phase 3 maintenance runs the ordinary `flatpak` and `rpm-ostree` programs (already on the exec
 allowlist) as the user. They are themselves clients of the system services that check Polkit on
@@ -211,36 +208,8 @@ updates (`pkcon get-updates`, read-only). `pkcon` is not installed by default on
 Debian system (package `packagekit-tools`); without it the check says so. **None of this has run on
 a real Fedora, Ubuntu or Debian system.**
 
-**No custom helper for system changes.** Every Phase 4 operation has an existing Polkit-checked
-service, so none is justified. If a later operation has no such service, a helper gets its own
-design and review, as the updater's did.
-
-### Self-update
-
-“Update Linux Command Center” (Moderate) exists only for a copy installed by
-`packaging/install.sh`: one whose root-owned helper,
-`/usr/local/lib/linux-command-center/update-helper`, is in place. Nothing else has a way to
-replace the app's code, and nothing replaces itself on its own.
-
-- **Preview** (read-only): the installed commit (written by `install.sh` to
-  `/usr/local/lib/linux-command-center/source-commit`) and the newest commit on the main branch of
-  the fixed repository, from GitHub's public API over HTTPS. The fingerprint is that newest commit.
-- **Run:** the service checks the fingerprint just before the run, and the run installs exactly
-  that commit: `pkexec /usr/local/lib/linux-command-center/update-helper <40-character commit>`.
-  `pkexec` uses Polkit's standard `org.freedesktop.policykit.exec` action, which asks for an
-  administrator password every time. The app installs no Polkit policy for it.
-- **The helper** takes one argument, a full commit ID, and nothing else (pkexec clears the
-  environment). It downloads the fixed repository's main branch with git, into a root-only temporary
-  folder, and refuses unless the newest commit is exactly the one given. It then runs that commit's
-  `install.sh`, which builds the new copy beside the old one and swaps it in only when complete. Git
-  checks every file against the commit. A failed download or install leaves the old copy working.
-- **Trust:** the update trusts the main branch of the app's GitHub repository, exactly as running
-  `git pull` and `sudo ./packaging/install.sh` by hand does. It adds no other source.
-- **Afterwards** the app offers to restart in the same mode.
-- `pkexec` appears only in `lcc/backends/app_update.py` and the allowlist, and only the update
-  operation reaches the updater. (`tests/security/test_privilege_and_bypass.py`,
-  `tests/operations/test_app_update.py`)
-- The RPM, once published, is updated with the system instead; the button says so there.
+**No custom helper.** Every Phase 4 operation has an existing Polkit-checked service, so none is
+justified. If a later operation has no such service, a helper gets its own design and review.
 
 ## Look
 

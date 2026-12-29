@@ -49,7 +49,6 @@ OPERATION_ICONS: dict[str, tuple[str, ...]] = {
     "maintenance.remove_app": ("edit-delete", "list-remove"),
     "maintenance.system_update": ("system-software-update", "update-high"),
     "maintenance.system_rollback": ("edit-undo", "view-history"),
-    "maintenance.update_self": ("system-software-update", "view-refresh"),
     "maintenance.clean_cache": ("edit-clear-all", "edit-clear"),
     "advanced.service_start": ("media-playback-start",),
     "advanced.service_stop": ("media-playback-stop",),

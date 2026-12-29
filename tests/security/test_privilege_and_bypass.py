@@ -56,56 +56,12 @@ class NoEscalationPaths(unittest.TestCase):
             for node in ast.walk(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in skip:
                     word = node.value.strip()
-                    # The one exception: the updater names pkexec (and the allowlist lists its path).
-                    allowed = {"lcc/backends/app_update.py": {"pkexec"},
-                               "lcc/backends/exec.py": {"pkexec", "/usr/bin/pkexec"}}.get(name, set())
                     self.assertNotIn(word, {"sudo", "pkexec", "su", "doas", "systemctl", "/usr/bin/pkexec",
-                                            "/usr/bin/sudo", "/usr/bin/systemctl", "sh", "bash"} - allowed, name)
+                                            "/usr/bin/sudo", "/usr/bin/systemctl", "sh", "bash"}, name)
 
     def test_exec_allowlist_has_no_shell_privilege_or_service_tool(self):
-        self.assertFalse({"sh", "bash", "sudo", "su", "doas", "systemctl", "env", "busctl",
+        self.assertFalse({"sh", "bash", "sudo", "pkexec", "su", "doas", "systemctl", "env", "busctl",
                           "dbus-send", "gdbus"} & set(ex.ALLOWED_PROGRAMS))
-
-    def test_pkexec_runs_only_the_fixed_update_helper_with_a_commit(self):
-        """The one use of pkexec: the updater, with its root-owned helper and a full commit ID."""
-        from lcc.backends import app_update as au
-        self.assertEqual(au.HELPER, "/usr/local/lib/linux-command-center/update-helper")
-        calls = []
-
-        class Exec:
-            def run(self, name, args, timeout=15):
-                calls.append((name, tuple(args)))
-                return ex.ExecResult((name, *args), 0, "", "")
-        up = au.AppUpdater(executor=Exec())
-        commit = "0123456789abcdef0123456789abcdef01234567"
-        up.install(commit)
-        self.assertEqual(calls, [("pkexec", (au.HELPER, commit))])
-        for bad in ("", "main", commit[:7], commit + "0", "-" + commit[1:], commit.upper(),
-                    f"{commit} --help", "../" + commit[3:]):
-            with self.subTest(bad=bad), self.assertRaises(ValueError):
-                up.install(bad)
-        self.assertEqual(len(calls), 1)
-
-    def test_only_the_update_operation_reaches_the_updater(self):
-        users = {name for name, tree in _sources()
-                 if any(isinstance(n, ast.Attribute) and n.attr == "app_update" for n in ast.walk(tree))}
-        self.assertEqual(users, {"lcc/operations/app_update.py"})
-        importers = {name for name, tree in _sources() for n in ast.walk(tree)
-                     if isinstance(n, ast.ImportFrom) and (n.module or "").endswith("backends.app_update")}
-        self.assertEqual(importers, {"lcc/operations/app_update.py", "lcc/platform/detect.py"})
-
-    def test_the_update_helper_refuses_anything_but_one_commit(self):
-        import shutil
-        import subprocess
-        helper = LCC.parent / "packaging" / "update-helper"
-        bash = shutil.which("bash")
-        if not bash:
-            self.skipTest("bash is not installed")
-        for args in ([], ["main"], ["0123456"], ["0123456789abcdef0123456789abcdef01234567", "x"],
-                     ["--upload-pack=x"], ["0123456789ABCDEF0123456789ABCDEF01234567"]):
-            with self.subTest(args=args):
-                r = subprocess.run([bash, str(helper), *args], capture_output=True, text=True, timeout=10)
-                self.assertEqual(r.returncode, 2, r.stderr)
 
     def test_only_service_operations_reach_the_systemd_control(self):
         users = {name for name, tree in _sources()

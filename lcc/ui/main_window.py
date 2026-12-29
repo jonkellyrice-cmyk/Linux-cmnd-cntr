@@ -110,9 +110,6 @@ MODES = (
 )
 
 
-UPDATE_SELF = "maintenance.update_self"
-
-
 def launch_detached(args: list[str]) -> bool:
     """Start this app again as its own process, with the same Python, and the given switches."""
     from PySide6.QtCore import QProcess
@@ -430,30 +427,6 @@ class MainWindow(QMainWindow):
             self.result_view.show_result(self.registry.get(op_id).title, result, seconds)
         self.prefs = self.prefs.add_recent(op_id)
         self.prefs_store.save(self.prefs)
-        if op_id == UPDATE_SELF and result.status is Status.OK:
-            self.offer_restart()
-
-    def offer_restart(self) -> bool:
-        """After "Update Linux Command Center": start the new version, in the same mode."""
-        if self.changes_running():
-            return False  # the result already says to restart; never cut a change short
-        if not self.confirm_restart():
-            return False
-        args = next((list(a) for risk, _n, a, _d in MODES if risk == self.service.max_risk), [])
-        if not self.launch(args):
-            QMessageBox.warning(self, "Could not restart", "Open Linux Command Center again from the app menu.")
-            return False
-        self.close()
-        return True
-
-    def confirm_restart(self) -> bool:
-        box = QMessageBox(QMessageBox.Question, "Restart now?",
-                          "Linux Command Center is updated. Restart it now to use the new version?", parent=self)
-        go = box.addButton("Restart Now", QMessageBox.AcceptRole)
-        box.addButton("Later", QMessageBox.RejectRole)
-        box.setDefaultButton(go)
-        box.exec()
-        return box.clickedButton() is go
 
     # -- Phase 2: favourites and list choices -------------------------------------
 

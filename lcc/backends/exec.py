@@ -31,9 +31,6 @@ ALLOWED_PROGRAMS: dict[str, tuple[str, ...]] = {
     "nvidia-smi": ("/usr/bin/nvidia-smi",),
     # Phase 6: PackageKit's client, for package-based systems (Fedora, Ubuntu, Debian).
     "pkcon": ("/usr/bin/pkcon",),
-    # Polkit's way to run one program as root after asking for a password. Used only by
-    # lcc.backends.app_update, always with its fixed helper (tests/security checks that).
-    "pkexec": ("/usr/bin/pkexec",),
 }
 
 # Variables copied from the parent environment if present. Nothing else is.
@@ -184,8 +181,7 @@ class Executor:
             timed_out = True
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
-            except (ProcessLookupError, PermissionError):
-                # Gone already, or it runs as another user (pkexec): it cannot be stopped from here.
+            except ProcessLookupError:
                 pass
             proc.wait()
         for t in readers:
