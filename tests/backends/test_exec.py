@@ -15,14 +15,16 @@ def _trusted(name):
 
 class Allowlist(unittest.TestCase):
     def test_unlisted_program_refused(self):
-        for name in ("bash", "sh", "rm", "sudo", "pkexec", "python3", "/usr/bin/lsblk", "lsblk; id"):
+        for name in ("bash", "sh", "rm", "sudo", "doas", "python3", "/usr/bin/lsblk", "/usr/bin/pkexec", "lsblk; id"):
             with self.subTest(name=name), self.assertRaises(ex.ExecRefused):
                 ex.Executor().run(name, [])
 
     def test_no_shell_or_privilege_tools_on_allowlist(self):
-        forbidden = {"sh", "bash", "zsh", "dash", "env", "sudo", "pkexec", "su", "doas", "python3",
+        # pkexec is allowed for one use only, the app's updater (tests/security checks that).
+        forbidden = {"sh", "bash", "zsh", "dash", "env", "sudo", "su", "doas", "python3",
                      "xdg-terminal-exec", "systemctl", "dd", "rm", "mkfs", "parted", "wipefs"}
         self.assertFalse(forbidden & set(ex.ALLOWED_PROGRAMS))
+        self.assertEqual(ex.ALLOWED_PROGRAMS["pkexec"], ("/usr/bin/pkexec",))
 
     def test_allowlist_paths_are_absolute(self):
         for name, paths in ex.ALLOWED_PROGRAMS.items():

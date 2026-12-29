@@ -47,7 +47,7 @@ trap 'rm -rf -- "$WORK" "$NEW_DIR"' EXIT
 # the user) and nothing in it can change while it is read.
 mkdir -- "$WORK/src" "$WORK/src/packaging"
 cp -R -- "$SRC/pyproject.toml" "$SRC/README.md" "$SRC/LICENSE" "$SRC/lcc" "$WORK/src/"
-cp -- "$SRC/packaging/requirements.lock" "$WORK/src/packaging/"
+cp -- "$SRC/packaging/requirements.lock" "$SRC/packaging/update-helper" "$WORK/src/packaging/"
 # A symbolic link (or a device or pipe) in the copy could make this root build read a file the
 # checkout's owner cannot, and install it readable by everyone. Refuse them all.
 if [ -n "$(find "$WORK/src" ! -type f ! -type d -print -quit)" ]; then
@@ -62,6 +62,29 @@ python3 -m venv -- "$NEW_DIR/venv"
 PIP=("$NEW_DIR/venv/bin/python" -m pip --isolated --disable-pip-version-check --no-cache-dir --quiet)
 "${PIP[@]}" install --require-hashes --only-binary=:all: -r "$WORK/src/packaging/requirements.lock"
 "${PIP[@]}" install --no-deps --no-build-isolation --no-index -- "$WORK/src"
+# "Update Linux Command Center" runs this helper through pkexec (see the helper for what it does).
+install -m 0755 -- "$WORK/src/packaging/update-helper" "$NEW_DIR/update-helper"
+# Which commit this is, so the app can tell whether a newer one exists. The updater passes it;
+# otherwise it is read from the checkout's .git files (as plain files: no git runs as root on
+# the user's checkout). Only a 40-character commit ID is ever written.
+COMMIT="${LCC_SOURCE_COMMIT:-}"
+if [ -z "$COMMIT" ] && [ -f "$SRC/.git/HEAD" ]; then
+    HEAD_LINE="$(head -c 200 -- "$SRC/.git/HEAD" | head -n 1)"
+    case "$HEAD_LINE" in
+        "ref: refs/heads/"*)
+            REF="${HEAD_LINE#ref: }"
+            case "$REF" in *..*) REF="" ;; esac
+            if [ -n "$REF" ] && [ -f "$SRC/.git/$REF" ]; then
+                COMMIT="$(head -c 40 -- "$SRC/.git/$REF")"
+            elif [ -n "$REF" ] && [ -f "$SRC/.git/packed-refs" ]; then
+                COMMIT="$(grep -m 1 -F " $REF" -- "$SRC/.git/packed-refs" | awk -v r="$REF" '$2 == r { print $1 }')" || true
+            fi ;;
+        *) COMMIT="$HEAD_LINE" ;;
+    esac
+fi
+if [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "$COMMIT" > "$NEW_DIR/source-commit"
+fi
 chown -R root:root -- "$NEW_DIR"
 chmod -R go-w -- "$NEW_DIR"
 

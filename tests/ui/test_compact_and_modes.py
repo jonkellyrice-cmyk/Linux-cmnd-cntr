@@ -13,8 +13,7 @@ except ImportError as exc:  # pragma: no cover
 from tests.ui.test_confirm_ui import _spin_until
 
 
-@unittest.skipUnless(HAVE_QT, f"Qt unavailable: {QT_ERROR}")
-class CompactAndModes(unittest.TestCase):
+class _Window(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.app = QApplication.instance() or QApplication([])
@@ -38,15 +37,18 @@ class CompactAndModes(unittest.TestCase):
         self.win.deleteLater()
         _spin_until(lambda: False, 50)
 
+
+
+@unittest.skipUnless(HAVE_QT, f"Qt unavailable: {QT_ERROR}")
+class CompactAndModes(_Window):
     def test_every_operation_has_an_icon(self):
         from lcc.operations import build_registry
         from lcc.ui.icons import CATEGORY_ICONS, OPERATION_ICONS
         from lcc.core.registry import Category
-        self.win = None
+        self.make()
         missing = [op.id for op in build_registry().all() if op.id not in OPERATION_ICONS]
         self.assertEqual(missing, [])
         self.assertEqual(set(CATEGORY_ICONS), set(Category))
-        self.make()
 
     def test_compact_by_default_and_the_switch_shows_descriptions(self):
         win = self.make()
@@ -104,3 +106,23 @@ class CompactAndModes(unittest.TestCase):
         for risk, _name, args, _d in MODES:
             self.assertLessEqual(risk, RiskLevel.HIGH)
             self.assertIs(session_ceiling(parse_args(list(args))[0]), risk)
+
+
+@unittest.skipUnless(HAVE_QT, f"Qt unavailable: {QT_ERROR}")
+class RestartAfterUpdate(_Window):
+    def test_success_offers_a_restart_in_the_same_mode(self):
+        from lcc.core.model import Result, RiskLevel, Status
+        win = self.make(RiskLevel.MODERATE)
+        asked = []
+        win.confirm_restart = lambda: (asked.append(1), True)[1]
+        win._finished("maintenance.update_self", Result(Status.FAILED, "no"), 1.0)
+        self.assertEqual((asked, self.launched), ([], []))
+        win._finished("maintenance.update_self", Result(Status.OK, "Updated."), 1.0)
+        self.assertEqual((asked, self.launched), ([1], [["--enable-maintenance"]]))
+
+    def test_later_does_nothing(self):
+        from lcc.core.model import Result, RiskLevel, Status
+        win = self.make(RiskLevel.MODERATE)
+        win.confirm_restart = lambda: False
+        win._finished("maintenance.update_self", Result(Status.OK, "Updated."), 1.0)
+        self.assertEqual(self.launched, [])

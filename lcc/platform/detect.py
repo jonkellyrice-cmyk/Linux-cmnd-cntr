@@ -5,6 +5,7 @@ import os
 import shlex
 from dataclasses import dataclass, field
 
+from lcc.backends.app_update import AppUpdater
 from lcc.backends.dbus import DBusClient
 from lcc.backends.exec import Executor
 from lcc.backends.polkit_gate import FreshAuthGate
@@ -82,6 +83,8 @@ class Context:
     systemd_control: SystemdControl = field(default_factory=SystemdControl)
     # Phase 5: a fresh administrator password before any destructive operation (none is approved).
     fresh_auth: FreshAuthGate = field(default_factory=FreshAuthGate)
+    # The only way the app updates itself; used only by lcc.operations.app_update.
+    app_update: AppUpdater = field(default_factory=AppUpdater)
 
     @classmethod
     def default(cls) -> "Context":

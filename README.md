@@ -182,7 +182,9 @@ adds it to the app menu. Its libraries (Qt's core modules from PySide6, psutil, 
 exact versions in `packaging/requirements.lock`, downloaded from PyPI and checked against the hashes
 there; nothing is built from source except the app itself. The code goes into a root-owned folder,
 `/usr/local/lib/linux-command-center`, so no ordinary user can change it. Run it again to update;
-if an update fails, the copy you had keeps working. `sudo ./packaging/uninstall.sh` removes it and
+if an update fails, the copy you had keeps working. After that first install, **Maintenance → Update
+Linux Command Center** updates it from the app: it shows what is new, the system asks for your
+password, and the app restarts with the new version. `sudo ./packaging/uninstall.sh` removes it and
 keeps your settings.
 
 - Use plain `sudo`, not `sudo -E` (the installer also tells pip to ignore your settings).
