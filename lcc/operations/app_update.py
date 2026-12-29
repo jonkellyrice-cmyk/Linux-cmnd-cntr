@@ -7,7 +7,7 @@ installed as the RPM is updated with the system instead.
 """
 from __future__ import annotations
 
-from lcc.backends.app_update import COMMIT, REPOSITORY, UpdateUnavailable
+from lcc.backends.app_update import REPOSITORY, UpdateUnavailable
 from lcc.core.model import Effect, KeyValue, Result, RiskLevel, Status, Table
 from lcc.core.registry import Category, Operation, Registry, Reversibility
 
@@ -67,46 +67,25 @@ def fingerprint_update_self(_params, ctx) -> str:
         raise RuntimeError(str(exc)) from exc
 
 
-def run_update_self(_params, _ctx) -> Result:
-    """Never used by the service (it calls run_update_confirmed); refuses any other caller."""
-    return Result(Status.FAILED, "This update must be previewed and confirmed first.")
-
-
-# What the helper's exit code means (packaging/update-helper). pkexec itself returns 126 when the
-# password prompt is closed or permission is refused, and 127 when authentication fails; the
-# helper never uses those.
-HELPER_EXITS = {
-    3: (Status.FAILED, "The update was not installed: the newest version could not be downloaded, or it changed "
-                       "since the preview. Nothing was changed. Preview it again."),
-    4: (Status.FAILED, "The update failed while installing. The version installed before is still in place."),
-    5: (Status.WARNING, "The new version is installed, but the app menu entry or the command could not be updated. "
-                        "Restart the app; if it does not open from the menu, run the update again."),
-}
-
-
-def run_update_confirmed(_params, ctx, confirmed: str) -> Result:
-    """Install exactly the commit the person confirmed (the service has just checked that it is
-    still the newest)."""
+def run_update_self(_params, ctx) -> Result:
     up = _updater(ctx)
     if not up.installed_here():
         return Result(Status.UNSUPPORTED, NOT_HERE)
-    if not COMMIT.match(confirmed or ""):
+    commit = up.last_seen  # the service has just checked, by the fingerprint, that this is what was previewed
+    if not commit:
         return Result(Status.FAILED, "Could not tell which version to install. Preview it again.")
-    res = up.install(confirmed)
+    res = up.install(commit)
     technical = res.describe()
     if res.timed_out:
         return Result(Status.UNKNOWN, "The update did not finish within 15 minutes. It may still be running. "
                       "Wait a few minutes, then open the app again and check the version.", technical=technical)
-    if res.returncode in (126, 127):
+    if res.returncode in (126, 127):  # pkexec: the prompt was closed, or permission was refused
         return Result(Status.FAILED, "The update was cancelled: the system did not get permission.",
                       technical=technical)
-    if res.returncode in HELPER_EXITS:
-        status, summary = HELPER_EXITS[res.returncode]
-        return Result(status, summary, technical=technical, raw_output=(res.stderr or res.stdout).strip())
     if not res.ok:
-        return Result(Status.FAILED, "The update could not start. Nothing was changed.",
+        return Result(Status.FAILED, "The update failed. The version installed before is still in place.",
                       technical=technical, raw_output=(res.stderr or res.stdout).strip())
-    return Result(Status.OK, f"Updated to {confirmed[:7]}. Restart the app to use the new version.",
+    return Result(Status.OK, f"Updated to {commit[:7]}. Restart the app to use the new version.",
                   technical=technical)
 
 
@@ -116,7 +95,6 @@ def register(reg: Registry) -> None:
         summary="Installs the newest version of this app. Shows what is new first and asks before changing "
                 "anything.",
         risk=RiskLevel.MODERATE, effects=(Effect.CHANGES_APPS, Effect.CONTACTS_INTERNET), run=run_update_self,
-        run_confirmed=run_update_confirmed,
         preview=preview_update_self, fingerprint=fingerprint_update_self, timeout_s=1000,
         reversible=Reversibility.UNDO,
         undo_hint="An earlier version can be installed again from its repository folder with the installer.",

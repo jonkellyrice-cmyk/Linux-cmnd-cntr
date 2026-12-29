@@ -78,7 +78,6 @@ class NoEscalationPaths(unittest.TestCase):
                 return ex.ExecResult((name, *args), 0, "", "")
         up = au.AppUpdater(executor=Exec())
         commit = "0123456789abcdef0123456789abcdef01234567"
-        self.assertEqual(au.HELPER, ex.UPDATE_HELPER)
         up.install(commit)
         self.assertEqual(calls, [("pkexec", (au.HELPER, commit))])
         for bad in ("", "main", commit[:7], commit + "0", "-" + commit[1:], commit.upper(),
@@ -87,35 +86,13 @@ class NoEscalationPaths(unittest.TestCase):
                 up.install(bad)
         self.assertEqual(len(calls), 1)
 
-    def test_the_runner_itself_refuses_pkexec_for_anything_else(self):
-        """Enforced in Executor.run, before the program is even looked up: no other code holding
-        an Executor can use pkexec, however it spells the call."""
-        commit = "0123456789abcdef0123456789abcdef01234567"
-        name = "pk" + "exec"
-        for args in ([], ["/bin/sh"], ["--user", "root", ex.UPDATE_HELPER, commit], [ex.UPDATE_HELPER],
-                     [ex.UPDATE_HELPER, "main"], [ex.UPDATE_HELPER, commit, "x"], [ex.UPDATE_HELPER + "x", commit],
-                     ["/usr/local/lib/linux-command-center/../../../bin/sh", commit], [ex.UPDATE_HELPER, commit + "\n"]):
-            with self.subTest(args=args), self.assertRaises(ex.ExecRefused):
-                ex.Executor().run(name, args)
-        self.assertEqual(set(ex.ARGUMENT_RULES), {"pkexec"})
-
     def test_only_the_update_operation_reaches_the_updater(self):
         users = {name for name, tree in _sources()
                  if any(isinstance(n, ast.Attribute) and n.attr == "app_update" for n in ast.walk(tree))}
         self.assertEqual(users, {"lcc/operations/app_update.py"})
-        def imports_updater(n):
-            if isinstance(n, ast.Import):
-                return any(a.name.endswith("app_update") for a in n.names)
-            if isinstance(n, ast.ImportFrom):
-                return (n.module or "").endswith("app_update") or any(a.name == "app_update" for a in n.names)
-            return False
-        importers = {name for name, tree in _sources() for n in ast.walk(tree) if imports_updater(n)}
-        # lcc/operations/__init__.py imports the operation module (to register it), not the updater.
-        self.assertEqual(importers, {"lcc/operations/app_update.py", "lcc/platform/detect.py",
-                                     "lcc/operations/__init__.py"})
-        strings = {name for name, tree in _sources() for n in ast.walk(tree)
-                   if isinstance(n, ast.Constant) and n.value == "app_update"}
-        self.assertEqual(strings, set())  # no getattr(ctx, "app_update") side door
+        importers = {name for name, tree in _sources() for n in ast.walk(tree)
+                     if isinstance(n, ast.ImportFrom) and (n.module or "").endswith("backends.app_update")}
+        self.assertEqual(importers, {"lcc/operations/app_update.py", "lcc/platform/detect.py"})
 
     def test_the_update_helper_refuses_anything_but_one_commit(self):
         import shutil

@@ -13,7 +13,6 @@ Rules (each one is tested):
 from __future__ import annotations
 
 import os
-import re
 import signal
 import stat
 import subprocess
@@ -36,18 +35,6 @@ ALLOWED_PROGRAMS: dict[str, tuple[str, ...]] = {
     # lcc.backends.app_update, always with its fixed helper (tests/security checks that).
     "pkexec": ("/usr/bin/pkexec",),
 }
-
-# The only thing pkexec may ever run: the app's updater, with one full commit ID. Checked here,
-# in the runner itself, so no other code holding an Executor can use pkexec for anything else.
-UPDATE_HELPER = "/usr/local/lib/linux-command-center/update-helper"
-_COMMIT = re.compile(r"[0-9a-f]{40}")
-
-
-def _pkexec_args_ok(args: list[str]) -> bool:
-    return len(args) == 2 and args[0] == UPDATE_HELPER and _COMMIT.fullmatch(args[1]) is not None
-
-
-ARGUMENT_RULES = {"pkexec": _pkexec_args_ok}
 
 # Variables copied from the parent environment if present. Nothing else is.
 _PASSTHROUGH_ENV = ("HOME", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_DATA_DIRS",
@@ -169,12 +156,8 @@ class Executor:
             return False
 
     def run(self, name: str, args: Sequence[str] = (), timeout: float = 15) -> ExecResult:
-        checked = check_args(args)
-        rule = ARGUMENT_RULES.get(name)
-        if rule is not None and not rule(checked):
-            raise ExecRefused(f"{name} may not run with these arguments")
         path = resolve(name, self.allowed)
-        argv = [path, *checked]
+        argv = [path, *check_args(args)]
         proc = subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
@@ -204,15 +187,12 @@ class Executor:
             except (ProcessLookupError, PermissionError):
                 # Gone already, or it runs as another user (pkexec): it cannot be stopped from here.
                 pass
-            try:
-                proc.wait(timeout=10)
-            except subprocess.TimeoutExpired:  # still running as root: leave it, and say it timed out
-                pass
+            proc.wait()
         for t in readers:
             t.join(timeout=2)
         return ExecResult(
             argv=tuple(argv),
-            returncode=proc.returncode if proc.returncode is not None else -9,
+            returncode=proc.returncode,
             stdout=b"".join(out_chunks).decode("utf-8", "replace"),
             stderr=b"".join(err_chunks).decode("utf-8", "replace"),
             timed_out=timed_out,

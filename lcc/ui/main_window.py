@@ -114,11 +114,9 @@ UPDATE_SELF = "maintenance.update_self"
 
 
 def launch_detached(args: list[str]) -> bool:
-    """Start this app again as its own process, with the same Python, and the given switches.
-    -P and the root folder: Python must load the installed app, never an `lcc` folder that
-    happens to be in the current folder."""
+    """Start this app again as its own process, with the same Python, and the given switches."""
     from PySide6.QtCore import QProcess
-    return QProcess.startDetached(sys.executable, ["-P", "-m", "lcc", *args], "/")[0]
+    return QProcess.startDetached(sys.executable, ["-m", "lcc", *args])[0]
 ADVANCED_BANNER = ("Advanced Mode is on. Operations marked “High risk” can stop or change parts of the system. "
                    "Each one is previewed and needs your confirmation and the system's permission.")
 

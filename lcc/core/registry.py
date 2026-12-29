@@ -70,10 +70,6 @@ class Operation:
     # Phase 5 (destructive only): the exact text the person must type to confirm, taken from
     # the target at preview time (e.g. a disk's name and size), read-only.
     confirm_phrase: Callable[[Mapping[str, Any], Any], str] | None = None
-    # For an operation that must act on exactly what was previewed (the app's self-update): the
-    # service calls this instead of `run`, with the fingerprint the person confirmed, after
-    # checking it still matches. `run` is then only a refusal, for any other caller.
-    run_confirmed: Callable[[Mapping[str, Any], Any, str], Result] | None = None
 
 
 class RegistryError(Exception):
@@ -100,8 +96,6 @@ class Registry:
         if op.risk >= RiskLevel.MODERATE and op.fingerprint is None:
             raise RegistryError(f"{op.id}: moderate-risk and higher operations need a fingerprint, so the "
                                 "target is checked again just before the change")
-        if op.run_confirmed is not None and (op.risk < RiskLevel.MODERATE or op.fingerprint is None):
-            raise RegistryError(f"{op.id}: only a confirmed operation with a fingerprint can run what was confirmed")
         if op.risk >= RiskLevel.HIGH and (op.fingerprint is None or not op.undo_hint):
             raise RegistryError(f"{op.id}: high-risk operations need a fingerprint and an undo hint")
         if op.risk >= RiskLevel.DESTRUCTIVE and op.confirm_phrase is None:

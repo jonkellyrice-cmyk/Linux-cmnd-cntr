@@ -271,10 +271,7 @@ class OperationService:
                 if not target_unchanged():
                     refuse("Something changed while waiting for the password, so nothing was done.")
 
-        if op.run_confirmed is not None and op.risk >= CONFIRM_AT:  # the registry insists on both
-            future = self._pool.submit(op.run_confirmed, values, self.context, pending.fingerprint)
-        else:
-            future = self._pool.submit(op.run, values, self.context)
+        future = self._pool.submit(op.run, values, self.context)
         try:
             result = future.result(timeout=op.timeout_s + 2)
             if not isinstance(result, Result):

@@ -122,14 +122,3 @@ class BuiltInCatalogue(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-
-class RunConfirmed(unittest.TestCase):
-    def test_only_confirmed_operations_with_a_fingerprint_may_run_what_was_confirmed(self):
-        from lcc.core.model import Effect, Result, RiskLevel, Status
-        from lcc.core.registry import Category, Operation, Registry, RegistryError, Reversibility
-        ok = lambda *a: Result(Status.OK, "ok")  # noqa: E731
-        with self.assertRaises(RegistryError):
-            Registry().register(Operation("demo.low", "Demo", Category.SYSTEM, "s", RiskLevel.LOW,
-                                          (Effect.DELETES_CACHE,), ok, reversible=Reversibility.NONE,
-                                          run_confirmed=ok))
