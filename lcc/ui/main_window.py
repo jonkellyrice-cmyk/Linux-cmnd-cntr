@@ -16,6 +16,7 @@ from lcc.core.registry import Category, Registry
 from lcc.core.service import CONFIRM_AT, OperationRefused, OperationService
 from lcc.ui.confirm_dialog import ConfirmDialog
 from lcc.ui.gamepad import GamepadNavigator
+from lcc.ui.terminal_commands import TerminalCommandsDialog, source_folder, terminal_commands
 from lcc.ui.icons import CATEGORY_ICONS, SIDEBAR_ICONS, first_icon
 from lcc.ui.operation_card import OperationCard
 from lcc.ui.result_view import ResultView
@@ -111,9 +112,11 @@ MODES = (
 
 
 def launch_detached(args: list[str]) -> bool:
-    """Start this app again as its own process, with the same Python, and the given switches."""
+    """Start this app again as its own process, with the same Python, and the given switches.
+    -P and the root folder: Python must load the installed app, never an `lcc` folder that
+    happens to be in the current folder."""
     from PySide6.QtCore import QProcess
-    return QProcess.startDetached(sys.executable, ["-m", "lcc", *args])[0]
+    return QProcess.startDetached(sys.executable, ["-P", "-m", "lcc", *args], "/")[0]
 ADVANCED_BANNER = ("Advanced Mode is on. Operations marked “High risk” can stop or change parts of the system. "
                    "Each one is previewed and needs your confirmation and the system's permission.")
 
@@ -191,6 +194,13 @@ class MainWindow(QMainWindow):
                                          "Changes nothing.")
         self.self_test_button.setAccessibleName("Run the self-test")
         self.self_test_button.clicked.connect(self.open_self_test)
+        # Commands to copy into a terminal yourself (updating the app, for one); the app never runs them.
+        self.commands_button = QPushButton("Terminal Commands")
+        self.commands_button.setIcon(QIcon.fromTheme("utilities-terminal"))
+        self.commands_button.setToolTip("Ready-made commands to copy and paste into a terminal, such as "
+                                        "updating this app. The app never runs them itself.")
+        self.commands_button.setAccessibleName("Terminal commands to copy")
+        self.commands_button.clicked.connect(self.open_terminal_commands)
         QShortcut(QKeySequence("Ctrl+T"), self, activated=self.open_self_test)
         self.self_test_dialog = None
         # The mode, and changing it without a terminal: the app restarts in the chosen mode.
@@ -216,6 +226,7 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         top.addWidget(self.search, 1)
         top.addWidget(self.mode_button)
+        top.addWidget(self.commands_button)
         top.addWidget(self.self_test_button)
         mlay.addLayout(top)
         heading_row = QHBoxLayout()
@@ -321,6 +332,12 @@ class MainWindow(QMainWindow):
                      _RECENT: "Nothing has been run yet."}.get("" if text else current,
                                                                 "No operations match. Try a different word.")
             self.card_layout.addWidget(QLabel(empty))
+
+    def open_terminal_commands(self) -> TerminalCommandsDialog:
+        dialog = TerminalCommandsDialog(terminal_commands(source_folder()), self)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.open()
+        return dialog
 
     def change_mode(self, risk: RiskLevel) -> bool:
         """Ask, then start the app again in the chosen mode and close this window."""
