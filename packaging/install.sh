@@ -39,14 +39,21 @@ if [ -e "$BIN" ] || [ -L "$BIN" ]; then
     grep -qxF "$MARK" "$BIN" 2>/dev/null || fail "$BIN exists and was not installed by this script"
 fi
 
+# One install at a time (two app windows, or the app and a terminal): they share the folders below.
+LOCK=/run/lock/linux-command-center-install
+[ -d /run/lock ] || LOCK=/run/linux-command-center-install
+exec 9>"$LOCK"
+flock -n 9 || fail "another installation is running; try again when it has finished"
+
 echo "Installing Linux Command Center from $SRC into $PREFIX"
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK" "$NEW_DIR"' EXIT
 
 # Build from a private, root-owned copy, so nothing is written into the checkout (it belongs to
 # the user) and nothing in it can change while it is read.
-mkdir -- "$WORK/src" "$WORK/src/packaging"
+mkdir -- "$WORK/src" "$WORK/src/packaging" "$WORK/src/data"
 cp -R -- "$SRC/pyproject.toml" "$SRC/README.md" "$SRC/LICENSE" "$SRC/lcc" "$WORK/src/"
+cp -- "$SRC/data/$APP_ID.desktop" "$SRC/data/$APP_ID.metainfo.xml" "$WORK/src/data/"
 cp -- "$SRC/packaging/requirements.lock" "$SRC/packaging/update-helper" "$WORK/src/packaging/"
 # A symbolic link (or a device or pipe) in the copy could make this root build read a file the
 # checkout's owner cannot, and install it readable by everyone. Refuse them all.
@@ -68,15 +75,20 @@ install -m 0755 -- "$WORK/src/packaging/update-helper" "$NEW_DIR/update-helper"
 # otherwise it is read from the checkout's .git files (as plain files: no git runs as root on
 # the user's checkout). Only a 40-character commit ID is ever written.
 COMMIT="${LCC_SOURCE_COMMIT:-}"
-if [ -z "$COMMIT" ] && [ -f "$SRC/.git/HEAD" ]; then
+# Each file must really be inside the checkout's own .git folder: no symbolic link may lead out.
+GIT_DIR_REAL=""
+if [ -d "$SRC/.git" ] && [ ! -L "$SRC/.git" ]; then GIT_DIR_REAL="$(realpath -e -- "$SRC/.git")"; fi
+in_git() { local real; real="$(realpath -e -- "$1" 2>/dev/null)" && [ ! -L "$1" ] && [ -f "$real" ] \
+    && [ -n "$GIT_DIR_REAL" ] && [[ "$real" == "$GIT_DIR_REAL"/* ]]; }
+if [ -z "$COMMIT" ] && in_git "$SRC/.git/HEAD"; then
     HEAD_LINE="$(head -c 200 -- "$SRC/.git/HEAD" | head -n 1)"
     case "$HEAD_LINE" in
         "ref: refs/heads/"*)
             REF="${HEAD_LINE#ref: }"
             case "$REF" in *..*) REF="" ;; esac
-            if [ -n "$REF" ] && [ -f "$SRC/.git/$REF" ]; then
+            if [ -n "$REF" ] && in_git "$SRC/.git/$REF"; then
                 COMMIT="$(head -c 40 -- "$SRC/.git/$REF")"
-            elif [ -n "$REF" ] && [ -f "$SRC/.git/packed-refs" ]; then
+            elif [ -n "$REF" ] && in_git "$SRC/.git/packed-refs"; then
                 COMMIT="$(grep -m 1 -F " $REF" -- "$SRC/.git/packed-refs" | awk -v r="$REF" '$2 == r { print $1 }')" || true
             fi ;;
         *) COMMIT="$HEAD_LINE" ;;
@@ -99,19 +111,22 @@ if ! "\$PY" -c 'import lcc' 2>/dev/null; then
     echo "Install it again from the repository folder: sudo ./packaging/install.sh" >&2
     exit 1
 fi
-exec "\$PY" -m lcc "\$@"
+cd / || exit 1
+exec "\$PY" -P -m lcc "\$@"
 LAUNCHER
 
 rm -rf -- "$OLD_DIR"
 if [ -d "$APP_DIR" ]; then mv -- "$APP_DIR" "$OLD_DIR"; fi
 mv -- "$NEW_DIR" "$APP_DIR"
+# From here the new copy is in place: a failure says so (exit 5), never "nothing changed".
+trap 'echo "install.sh: the new version is installed, but this step failed" >&2; exit 5' ERR
 rm -rf -- "$OLD_DIR"
 
 mkdir -p -- "$PREFIX/bin"
-rm -f -- "$BIN"
-install -m 0755 -- "$WORK/launcher" "$BIN"
-install -Dm 0644 -- "$SRC/data/$APP_ID.desktop" "$DESKTOP"
-install -Dm 0644 -- "$SRC/data/$APP_ID.metainfo.xml" "$METAINFO"
+install -m 0755 -- "$WORK/launcher" "$BIN.new"
+mv -f -- "$BIN.new" "$BIN"  # replaced in one step, so there is always a launcher
+install -Dm 0644 -- "$WORK/src/data/$APP_ID.desktop" "$DESKTOP"
+install -Dm 0644 -- "$WORK/src/data/$APP_ID.metainfo.xml" "$METAINFO"
 if command -v update-desktop-database >/dev/null; then
     update-desktop-database -q "$PREFIX/share/applications" || true
 fi

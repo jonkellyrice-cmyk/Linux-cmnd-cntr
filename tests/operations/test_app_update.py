@@ -127,24 +127,28 @@ class Preview(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
-    def run_op(self, executor, check=True):
-        up = updater(executor=executor)
-        if check:
-            op.fingerprint_update_self({}, Ctx(up))  # what the service does just before a run
-        return op.run_update_self({}, Ctx(up))
+    def run_op(self, executor, confirmed=NEW):
+        return op.run_update_confirmed({}, Ctx(updater(executor=executor)), confirmed)
 
-    def test_installs_exactly_the_checked_commit(self):
+    def test_installs_exactly_the_confirmed_commit(self):
         ex = FakeExec()
-        r = self.run_op(ex)
+        r = self.run_op(ex, confirmed=OLD)  # whatever the person confirmed, not whatever is newest now
         self.assertIs(r.status, Status.OK)
-        self.assertEqual(ex.calls, [("pkexec", (au.HELPER, NEW), au.INSTALL_TIMEOUT_S)])
+        self.assertEqual(ex.calls, [("pkexec", (au.HELPER, OLD), au.INSTALL_TIMEOUT_S)])
         self.assertIn("Restart", r.summary)
 
-    def test_without_a_check_nothing_runs(self):
+    def test_the_plain_run_refuses(self):
         ex = FakeExec()
-        r = self.run_op(ex, check=False)
+        r = op.run_update_self({}, Ctx(updater(executor=ex)))
         self.assertIs(r.status, Status.FAILED)
         self.assertEqual(ex.calls, [])
+
+    def test_no_or_bad_confirmed_commit_runs_nothing(self):
+        for confirmed in (None, "", "main", NEW[:7], NEW.upper()):
+            with self.subTest(confirmed=confirmed):
+                ex = FakeExec()
+                self.assertIs(self.run_op(ex, confirmed).status, Status.FAILED)
+                self.assertEqual(ex.calls, [])
 
     def test_password_prompt_closed(self):
         for code in (126, 127):
@@ -153,10 +157,14 @@ class Run(unittest.TestCase):
                 self.assertIs(r.status, Status.FAILED)
                 self.assertIn("permission", r.summary)
 
-    def test_helper_failure_says_the_old_version_stays(self):
-        r = self.run_op(FakeExec(code=1))
-        self.assertIs(r.status, Status.FAILED)
-        self.assertIn("still in place", r.summary)
+    def test_each_helper_exit_says_what_happened(self):
+        for code, status, words in ((3, Status.FAILED, "Nothing was changed"), (4, Status.FAILED, "still in place"),
+                                    (5, Status.WARNING, "new version is installed"),
+                                    (2, Status.FAILED, "Nothing was changed"), (1, Status.FAILED, "Nothing was changed")):
+            with self.subTest(code=code):
+                r = self.run_op(FakeExec(code=code))
+                self.assertIs(r.status, status)
+                self.assertIn(words, r.summary)
 
     def test_timeout_is_unknown(self):
         r = self.run_op(FakeExec(code=-9, timed_out=True))
@@ -164,6 +172,49 @@ class Run(unittest.TestCase):
 
     def test_not_installed_with_the_installer(self):
         ex = FakeExec()
-        up = updater(here=False, executor=ex)
-        self.assertIs(op.run_update_self({}, Ctx(up)).status, Status.UNSUPPORTED)
+        r = op.run_update_confirmed({}, Ctx(updater(here=False, executor=ex)), NEW)
+        self.assertIs(r.status, Status.UNSUPPORTED)
         self.assertEqual(ex.calls, [])
+
+
+class OneAnswer(unittest.TestCase):
+    def test_preview_and_fingerprint_share_one_answer(self):
+        answers = iter([commit(OLD, "a"), commit(NEW, "b")])
+        now = [100.0]
+        up = au.AppUpdater(fetch=lambda url: next(answers), trusted=lambda p: True, clock=lambda: now[0])
+        self.assertEqual(up.latest().commit, OLD)
+        now[0] += au.SAME_ANSWER_S - 1
+        self.assertEqual(up.latest().commit, OLD)  # moments later: the same answer
+        now[0] += 2
+        self.assertEqual(up.latest().commit, NEW)  # later: asked again
+
+
+class ThroughTheService(unittest.TestCase):
+    """The service hands the run the fingerprint that was confirmed, never a newer one."""
+
+    def test_run_gets_the_confirmed_fingerprint(self):
+        from lcc.core.audit import NullAuditLog
+        from lcc.core.model import RiskLevel
+        from lcc.core.registry import Registry
+        from lcc.core.service import OperationRefused, OperationService
+        from lcc.operations import app_update as mod
+        ex = FakeExec()
+        newest = [NEW]
+
+        def fetch(url):
+            return commit(newest[0], "x")
+        up = au.AppUpdater(executor=ex, fetch=fetch, trusted=lambda p: True, clock=lambda: 0.0)
+        up.installed_commit = lambda: OLD
+        reg = Registry()
+        mod.register(reg)
+        svc = OperationService(reg, Ctx(up), NullAuditLog(), max_risk=RiskLevel.MODERATE)
+        _preview, token = svc.preview("maintenance.update_self")
+        svc.run("maintenance.update_self", confirmation=token)
+        self.assertEqual(ex.calls[-1][1], (au.HELPER, NEW))
+        # main moves on after the preview: refused, nothing more runs
+        _preview, token = svc.preview("maintenance.update_self")
+        up._cached = None
+        newest[0] = "3" * 40
+        with self.assertRaises(OperationRefused):
+            svc.run("maintenance.update_self", confirmation=token)
+        self.assertEqual(len(ex.calls), 1)

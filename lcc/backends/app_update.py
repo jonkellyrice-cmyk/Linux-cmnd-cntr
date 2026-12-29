@@ -15,16 +15,18 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Callable
 
-from lcc.backends.exec import ExecResult, Executor, is_trusted_executable
+from lcc.backends.exec import UPDATE_HELPER, ExecResult, Executor, is_trusted_executable
 
 REPOSITORY = "jonkellyrice-cmyk/Linux-cmnd-cntr"
 BRANCH = "main"
 APP_DIR = "/usr/local/lib/linux-command-center"
-HELPER = f"{APP_DIR}/update-helper"
+HELPER = UPDATE_HELPER  # the runner refuses pkexec with anything else (lcc.backends.exec)
 SOURCE_FILE = f"{APP_DIR}/source-commit"
 API = f"https://api.github.com/repos/{REPOSITORY}"
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -32,6 +34,7 @@ MAX_BYTES = 2 * 1024 * 1024
 TIMEOUT_S = 20
 INSTALL_TIMEOUT_S = 900
 MAX_CHANGES = 25
+SAME_ANSWER_S = 30  # a preview and its fingerprint, taken moments apart, use one answer from GitHub
 PKEXEC = "pkexec"  # the only place in the app that names it (tests/security checks that)
 
 
@@ -96,7 +99,9 @@ class AppUpdater:
     helper: str = HELPER
     source_file: str = SOURCE_FILE
     trusted: Callable[[str], bool] = is_trusted_executable
-    last_seen: str | None = None  # the newest commit the last check saw (see latest)
+    clock: Callable[[], float] = time.monotonic
+    _cached: tuple[float, Version] | None = field(default=None, repr=False)
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def installed_here(self) -> bool:
         """True for a copy installed by install.sh: its root-owned helper is in place."""
@@ -111,10 +116,15 @@ class AppUpdater:
         return text if COMMIT.match(text) else None
 
     def latest(self) -> Version:
-        """The newest commit on the branch. Remembered, because the service checks it (as the
-        fingerprint) just before a run, and the run installs exactly that one."""
+        """The newest commit on the branch. An answer less than SAME_ANSWER_S old is reused, so a
+        preview and the fingerprint taken just after it agree. (A stale answer is safe: the run
+        installs the confirmed commit, and the helper refuses it if main has moved on.)"""
+        with self._lock:
+            if self._cached and self.clock() - self._cached[0] < SAME_ANSWER_S:
+                return self._cached[1]
         version = parse_version(self.fetch(f"{API}/commits/{BRANCH}"))
-        self.last_seen = version.commit
+        with self._lock:
+            self._cached = (self.clock(), version)
         return version
 
     def changes(self, installed: str, latest: str) -> tuple[str, list[Version]]:
@@ -124,4 +134,4 @@ class AppUpdater:
         if not COMMIT.match(commit):
             raise ValueError("not a full commit ID")
         executor = self.executor or Executor()
-        return executor.run(PKEXEC, (self.helper, commit), timeout=INSTALL_TIMEOUT_S)
+        return executor.run(PKEXEC, (HELPER, commit), timeout=INSTALL_TIMEOUT_S)
