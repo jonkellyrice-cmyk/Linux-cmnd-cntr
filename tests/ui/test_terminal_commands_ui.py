@@ -62,6 +62,15 @@ class TerminalCommandsWindow(unittest.TestCase):
         self.assertFalse(card.run_button.isEnabled())
         self.assertTrue(card.copy_button.isEnabled())
 
+    def test_every_command_has_an_icon(self):
+        from lcc.core import terminal_commands as tc
+        cards = self.make()
+        for c in tc.COMMANDS:
+            with self.subTest(c=c.id):
+                self.assertTrue(c.icon and all(isinstance(n, str) and n for n in c.icon))
+                self.assertIsNotNone(cards[c.id].icon)
+        self.assertEqual(len({c.icon[0] for c in tc.COMMANDS}), len(tc.COMMANDS))  # each looks different
+
     def test_a_command_without_fields_has_no_form(self):
         card = self.make()["open_app"]
         self.assertEqual(card.inputs, {})

@@ -49,6 +49,7 @@ class TerminalCommand:
     template: str  # shell text; {name} marks a field
     fields: tuple[Field, ...] = ()
     admin: bool = False  # uses sudo: the terminal asks for the password
+    icon: tuple[str, ...] = ("utilities-terminal",)  # freedesktop icon names, first one found is used
 
 
 def recorded_source_folder(path: str = SOURCE_FOLDER_FILE) -> str | None:
@@ -99,21 +100,23 @@ COMMANDS: tuple[TerminalCommand, ...] = (
         "update_app", "Update Linux Command Center",
         "Downloads the newest version into your repository folder and installs it, then you open the app "
         "again. Also use this if the app stops opening after a big system update.",
-        "cd {folder} && git pull --ff-only && sudo ./packaging/install.sh", (FOLDER_FIELD,), admin=True),
+        "cd {folder} && git pull --ff-only && sudo ./packaging/install.sh", (FOLDER_FIELD,), admin=True,
+        icon=("system-software-update", "view-refresh")),
     TerminalCommand(
         "open_app", "Open the app from the terminal",
         "Starts the app with its messages shown in the terminal. Useful if it will not open from the app "
         "menu: the terminal shows why.",
-        "linux-command-center"),
+        "linux-command-center", icon=("utilities-terminal", "system-run")),
     TerminalCommand(
         "remove_app", "Remove Linux Command Center",
         "Removes the app and its menu entry. Your settings and self-test reports are kept.",
-        "cd {folder} && sudo ./packaging/uninstall.sh", (FOLDER_FIELD,), admin=True),
+        "cd {folder} && sudo ./packaging/uninstall.sh", (FOLDER_FIELD,), admin=True,
+        icon=("edit-delete", "list-remove")),
     TerminalCommand(
         "clone_repo", "Download the repository again",
         "Only if the repository folder is gone: downloads a fresh copy into your home folder. Then use "
         "“Update Linux Command Center”.",
-        f"cd ~ && git clone {REPOSITORY}"),
+        f"cd ~ && git clone {REPOSITORY}", icon=("folder-download", "download")),
 )
 
 

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout
 
 from lcc.backends.exec import NoTerminal, find_terminal
 from lcc.core import terminal_commands as tc
+from lcc.ui.icons import first_icon
 from lcc.ui.theme import fixed_font
 
 HOW_TO = ("Run in Terminal opens a terminal window that shows the command and runs it; commands marked "
@@ -30,7 +31,13 @@ class CommandCard(QFrame):
         self.setFrameShape(QFrame.StyledPanel)
         lay = QVBoxLayout(self)
         heading = command.title + (" · asks for your password" if command.admin else "")
-        lay.addWidget(QLabel(f"<b>{heading}</b>"))
+        top = QHBoxLayout()
+        self.icon = QLabel()
+        self.icon.setPixmap(first_icon(command.icon).pixmap(22, 22))
+        self.icon.setFixedSize(24, 24)
+        top.addWidget(self.icon)
+        top.addWidget(QLabel(f"<b>{heading}</b>"), 1)
+        lay.addLayout(top)
         explanation = QLabel(command.explanation)
         explanation.setWordWrap(True)
         lay.addWidget(explanation)
