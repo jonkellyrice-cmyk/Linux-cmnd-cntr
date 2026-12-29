@@ -95,6 +95,7 @@ class Storage(unittest.TestCase):
         r = storage.build_health({"/a": nvme})
         self.assertIs(r.status, Status.FAILED)
         self.assertIn("spare", table(r).rows[0][3])
+        self.assertIn("X (—): Critical warning: spare, temperature", r.summary)  # names the drive
         not_yet = {**base, storage._ATA: {"SmartSupported": True, "SmartEnabled": True, "SmartUpdated": 0}}
         self.assertIs(storage.build_health({"/a": not_yet}).status, Status.UNKNOWN)
 
@@ -149,6 +150,10 @@ class Hardware(unittest.TestCase):
         self.assertEqual(rows[0][0], "AMD processor")
         self.assertEqual(rows[0][2], "55 °C")
         self.assertIs(r.status, Status.FAILED)  # nvme 81 °C, critical 84.85 °C
+        self.assertIn("NVMe drive", r.summary)  # names the hot part
+        self.assertIn("81 °C", r.summary)
+        warm = hardware.build_temperatures([("amdgpu", "edge", 92.0, None), ("k10temp", "Tctl", 50.0, None)])
+        self.assertEqual(warm.summary, "Running hot: AMD graphics (edge) at 92 °C.")
         self.assertIs(hardware.build_temperatures([]).status, Status.UNSUPPORTED)
 
     def test_usb(self):

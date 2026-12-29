@@ -10,8 +10,9 @@ Fedora, Ubuntu and Debian (see “Supported systems”).
 
 > **Status: Phases 0–7 and packaging built; not yet tested on a real Bazzite system. Read-only by
 > default.** Started normally, this version only *looks* at your
-> computer. Maintenance (apps, system update and rollback) needs `--enable-maintenance`; managing
-> system services needs Advanced Mode (`--advanced`). Every change is previewed and confirmed first,
+> computer. Maintenance (apps, system update and rollback) and Advanced Mode (system services) are
+> chosen with the **Mode** button at the top, which restarts the app in that mode (or with
+> `--enable-maintenance` / `--advanced`). Every change is previewed and confirmed first,
 > and the system asks for permission itself. Phases 3 and 4 have **not yet been tested on a real
 > system or a Bazzite VM**: do not use these switches outside a test VM until that test has passed.
 > Phase 5 added the safeguards for destructive operations but **no destructive operation**: there is
@@ -37,6 +38,8 @@ app reads from your computer.
 ## Finding and keeping things
 
 - **Search** (Ctrl+K) looks through every operation by name, description and keywords.
+- **Compact list** (on by default) shows one line per operation, with an icon, under a heading per
+  category; point at one to read what it does. Turn it off to show every description.
 - **Favourites:** press ☆ on any operation; it then appears under *Favourites* in the sidebar.
 - **Recent** lists the last 10 operations you ran, newest first.
 - **Copy** and **Export…** above a result copy it as text or save it as Markdown, JSON or CSV
@@ -83,7 +86,11 @@ The report lists these at the end.
 python3 -m lcc --enable-maintenance
 ```
 
-Without that switch, maintenance cards are shown but their buttons are off, and the operation
+Or choose **Mode → Maintenance** at the top of the window (or right-click the app in the menu and
+choose “Open with Maintenance On”). The app asks first, then restarts in that mode; it always
+starts read-only otherwise.
+
+Without it, maintenance cards are shown but their buttons are off, and the operation
 service refuses them anyway. With it:
 
 - **Low-risk** operations (Clean Up Package Lists) run when you press Run, and the result ends
@@ -125,6 +132,8 @@ managed.
 ```
 python3 -m lcc --advanced
 ```
+
+Or choose **Mode → Advanced** (or “Open in Advanced Mode” from the app's menu entry).
 
 Advanced Mode includes maintenance and adds **high-risk** operations: starting, stopping and
 restarting a system service, and choosing whether it starts at startup. A red banner shows while

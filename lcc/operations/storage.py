@@ -246,14 +246,18 @@ def build_health(objects: dict) -> Result:
         rows.append((name, serial, size, health, temp, age))
     if not rows:
         return Result(Status.UNKNOWN, "No drives were reported.")
+
+    def named(status: Status) -> str:
+        return "; ".join(f"{r[0]} ({r[2]}): {r[3]}" for r, s in zip(rows, statuses) if s is status)
     reported = [st for st in statuses if st is not Status.UNSUPPORTED]
     overall = worst(*reported) if reported else Status.UNSUPPORTED
     summary = {
         Status.OK: "All drives that report health say they are healthy.",
         Status.UNKNOWN: "Health could not be read for every drive.",
         Status.UNSUPPORTED: "Some drives do not report health information.",
-        Status.WARNING: "At least one drive reports warnings. Back up important files.",
-        Status.FAILED: "At least one drive reports a serious problem. Back up important files now.",
+        Status.WARNING: f"A drive reports warnings: {named(Status.WARNING)}. Back up important files.",
+        Status.FAILED: f"A drive reports a serious problem: {named(Status.FAILED)}. Back up important files "
+                       "from it now, and replace it.",
     }[overall]
     if overall is Status.OK and Status.UNSUPPORTED in statuses:
         summary = "No drive reports a problem; some drives do not report health at all."

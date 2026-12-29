@@ -9,8 +9,9 @@ import re
 from dataclasses import dataclass, field
 
 WORKS, WARN, FAILED, NOT_HERE, UNKNOWN, SKIPPED = "works", "warn", "failed", "not-here", "unknown", "skipped"
-MARK = {WORKS: "✅ Works", WARN: "⚠️ Works, with a warning", FAILED: "❌ Failed", NOT_HERE: "➖ Not on this computer",
-        UNKNOWN: "❓ Unclear", SKIPPED: "⏭️ Not checked"}
+# Words only: the app shows the report in a fixed-width font that has no emoji.
+MARK = {WORKS: "Works", WARN: "Works, with a warning", FAILED: "FAILED", NOT_HERE: "Not on this computer",
+        UNKNOWN: "Unclear", SKIPPED: "Not checked"}
 PROBLEMS = (FAILED, UNKNOWN)
 DETAIL_LINES = 15
 
@@ -92,9 +93,9 @@ def render(report: Report, secrets: dict[str, str] | None = None) -> str:
     else:
         verdict = "**Everything that could be checked on this computer works.**"
     lines += [verdict, "",
-              f"- Checks: {len(report.checks)} · ✅ {report.count(WORKS)} · ⚠️ {report.count(WARN)} · "
-              f"❌ {report.count(FAILED)} · ❓ {report.count(UNKNOWN)} · ➖ {report.count(NOT_HERE)} · "
-              f"⏭️ {report.count(SKIPPED)}",
+              f"- Checks: {len(report.checks)} · works {report.count(WORKS)} · with a warning "
+              f"{report.count(WARN)} · failed {report.count(FAILED)} · unclear {report.count(UNKNOWN)} · "
+              f"not on this computer {report.count(NOT_HERE)} · not checked {report.count(SKIPPED)}",
               f"- Started {report.started}, took {_time(report.total_seconds)}",
               "- Read-only: the self-test changed nothing on this computer (only the app's own activity log "
               "notes what it ran).", ""]

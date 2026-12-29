@@ -33,7 +33,9 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
    when the service is built and read-only afterwards (this stops the app's own code changing it by
    mistake; it is not a barrier against code running inside the app). It defaults to **read-only**; the app uses
    `MODERATE` only with `--enable-maintenance` and `HIGH` only with `--advanced`
-   (`lcc/ui/app.py: session_ceiling`). (`tests/core/test_service.py`, `tests/security/`)
+   (`lcc/ui/app.py: session_ceiling`). The window's Mode button (and the menu entry's actions) only
+   starts a new copy of the app with one of those switches, after a confirmation, and closes the old
+   one; it never changes a running session's ceiling (`lcc/ui/main_window.py: MODES, change_mode`). (`tests/core/test_service.py`, `tests/security/`)
 3. **Typed parameters.** Unknown keys, wrong types, out-of-range numbers, option-like values
    (`-x`), path characters and shell metacharacters are rejected. (`tests/core/test_params.py`)
 4. **No shell.** `lcc/backends/exec.py` runs only programs on its allowlist, from fixed absolute

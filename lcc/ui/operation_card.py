@@ -1,4 +1,8 @@
-"""A card describing one operation, with its safety badge and a Run button."""
+"""A card describing one operation, with its icon, safety badge and a Run button.
+
+Compact (the default): one line per operation, the description in the tooltip. Detailed: the
+description and what it touches are shown too.
+"""
 from __future__ import annotations
 
 import time
@@ -9,6 +13,7 @@ from PySide6.QtWidgets import (QComboBox, QFrame, QHBoxLayout, QLabel, QPushButt
 
 from lcc.core.params import Choice, IntRange
 from lcc.core.registry import Operation
+from lcc.ui.icons import operation_icon
 from lcc.ui.theme import RISK_COLOURS, badge_style
 
 
@@ -16,7 +21,7 @@ class OperationCard(QFrame):
     run_requested = Signal(str)
     favourite_toggled = Signal(str)
 
-    def __init__(self, op: Operation, parent=None) -> None:
+    def __init__(self, op: Operation, parent=None, compact: bool = True) -> None:
         super().__init__(parent)
         self.op = op
         self._choices_read_at: float | None = None
@@ -26,9 +31,13 @@ class OperationCard(QFrame):
         self.setAccessibleName(op.title)
         self.setAccessibleDescription(op.summary)
 
+        self.icon = QLabel()
+        self.icon.setPixmap(operation_icon(op.id, op.category).pixmap(22, 22))
+        self.icon.setFixedSize(24, 24)
+        self.icon.setAccessibleName("")
         title = QLabel(f"<b>{op.title}</b>")
         title.setTextFormat(Qt.RichText)
-        summary = QLabel(op.summary)
+        self.summary = summary = QLabel(op.summary)
         summary.setWordWrap(True)
         summary.setTextInteractionFlags(Qt.TextSelectableByMouse)
 
@@ -38,7 +47,7 @@ class OperationCard(QFrame):
                          if int(op.risk) == 0 else
                          f"{op.risk.label}: {op.reversible.value}. You see a preview and confirm first."
                          if int(op.risk) >= 2 else f"{op.risk.label}: {op.reversible.value}.")
-        effects = QLabel(" · ".join(e.value for e in op.effects))
+        self.effects = effects = QLabel(" · ".join(e.value for e in op.effects))
         effects.setStyleSheet("color: palette(placeholder-text);")
         effects.setWordWrap(True)
 
@@ -87,12 +96,14 @@ class OperationCard(QFrame):
         self.choices_note.setWordWrap(True)
         self.choices_note.setVisible(False)
 
-        top = QHBoxLayout()
-        top.addWidget(title, 1)
+        self.top = top = QHBoxLayout()
+        top.addWidget(self.icon)
+        top.addWidget(title)
+        top.addWidget(badge)
+        top.addStretch(1)
         top.addWidget(self.star)
 
-        bottom = QHBoxLayout()
-        bottom.addWidget(badge)
+        self.bottom = bottom = QHBoxLayout()
         bottom.addWidget(effects, 1)
         bottom.addWidget(self.button)
 
@@ -109,7 +120,24 @@ class OperationCard(QFrame):
         layout.addLayout(bottom)
         if int(op.risk) >= 2:
             self.button.setText("Preview…")
+        self.compact = not compact
+        self.set_compact(compact)
         self._update_button()
+
+    def set_compact(self, compact: bool) -> None:
+        """One line (icon, name, safety, star, button), or the description and effects as well."""
+        if compact == self.compact:
+            return
+        self.compact = compact
+        self.summary.setVisible(not compact)
+        self.effects.setVisible(not compact)
+        if compact:
+            self.top.addWidget(self.button)  # moves it out of the bottom row
+        else:
+            self.bottom.addWidget(self.button)
+        self.setToolTip(self.op.summary if compact else "")
+        margin = 4 if compact else 9
+        self.layout().setContentsMargins(9, margin, 9, margin)
 
     def set_running(self, running: bool) -> None:
         self.running = running
