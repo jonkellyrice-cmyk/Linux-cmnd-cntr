@@ -209,6 +209,18 @@ a real Fedora, Ubuntu or Debian system.**
 **No custom helper.** Every Phase 4 operation has an existing Polkit-checked service, so none is
 justified. If a later operation has no such service, a helper gets its own design and review.
 
+## Look
+
+The app uses Qt's standard widgets and the palette, so with the system's own Qt (the RPM) KDE
+styles it natively with Breeze. The stopgap installer brings its own Qt, which cannot load KDE's
+plugins; in a KDE or Gaming Mode session `lcc/ui/desktop_look.py` then reads Plasma's settings
+(`kdeglobals` and the colour scheme it names, system then user, as KDE cascades them) and applies
+the colours with the accent, the fonts and the icon theme, using the Fusion style, which is close
+to Breeze but not identical. The status and risk markers take the scheme's own positive, neutral,
+negative and focus colours. It only reads those files (256 KB at most, a scheme name cannot leave
+the scheme folders), changes nothing else, and any problem leaves Qt's default look. A changed
+Plasma theme applies the next time the app starts. `LCC_DEBUG_LOOK=1` prints what it did.
+
 ## Gamepad
 
 Ported from yafti-gtk (Phase 1b). SDL3 is loaded from the system library and only reads button and

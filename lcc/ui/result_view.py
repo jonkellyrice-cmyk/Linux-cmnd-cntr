@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QFileDialog, QFo
 
 from lcc.core.export import FORMATS, render
 from lcc.core.model import Gauge, KeyValue, Result, Status, Table
-from lcc.ui.theme import STATUS_COLOURS, STATUS_SYMBOLS, rgba, tint
+from lcc.ui.theme import STATUS_COLOURS, STATUS_SYMBOLS, fixed_font, rgba, tint
 
 
 def _clear(layout) -> None:
@@ -110,7 +110,7 @@ class ResultView(QWidget):
         self.details = QPlainTextEdit()
         self.details.setReadOnly(True)
         self.details.setVisible(False)
-        self.details.setFont(QFont("monospace"))
+        self.details.setFont(fixed_font())
         self.details.setMinimumHeight(160)
         self.details_button.toggled.connect(self._toggle_details)
 

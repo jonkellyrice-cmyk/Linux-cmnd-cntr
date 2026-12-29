@@ -16,6 +16,7 @@ from lcc.ui.confirm_dialog import ConfirmDialog
 from lcc.ui.gamepad import GamepadNavigator
 from lcc.ui.operation_card import OperationCard
 from lcc.ui.result_view import ResultView
+from lcc.ui.theme import RISK_COLOURS, rgba
 
 APP_TITLE = "Linux Command Center"
 _ALL = "All operations"
@@ -159,7 +160,8 @@ class MainWindow(QMainWindow):
         self.advanced_banner.setWordWrap(True)
         self.advanced_banner.setAccessibleName("Advanced Mode is on")
         self.advanced_banner.setStyleSheet(
-            "QLabel { border-left: 6px solid rgb(218,54,51); background: rgba(218,54,51,30); padding: 6px; }")
+            f"QLabel {{ border-left: 6px solid {rgba(RISK_COLOURS[RiskLevel.HIGH], 255)};"
+            f" background: {rgba(RISK_COLOURS[RiskLevel.HIGH], 30)}; padding: 6px; }}")
         self.advanced_banner.setVisible(service.max_risk >= RiskLevel.HIGH)
         mlay.addWidget(self.advanced_banner)
         # Phase 7: the one-button self-test, always visible beside the search box.

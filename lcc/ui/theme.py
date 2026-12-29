@@ -1,7 +1,7 @@
 """Colours and small style helpers. Translucent tints so they read in light and dark themes."""
 from __future__ import annotations
 
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QFont, QFontDatabase
 
 from lcc.core.model import RiskLevel, Status
 
@@ -28,6 +28,15 @@ RISK_COLOURS = {
     RiskLevel.HIGH: QColor(218, 54, 51),
     RiskLevel.DESTRUCTIVE: QColor(160, 0, 0),
 }
+
+
+# Replaced in place at start-up by Plasma's own colours and fixed-width font when the app follows
+# the KDE look itself (lcc/ui/desktop_look.py); widgets read them when they are built.
+FIXED_FONT: QFont | None = None
+
+
+def fixed_font() -> QFont:
+    return QFont(FIXED_FONT) if FIXED_FONT is not None else QFontDatabase.systemFont(QFontDatabase.FixedFont)
 
 
 def tint(colour: QColor, alpha: int = 40) -> QColor:

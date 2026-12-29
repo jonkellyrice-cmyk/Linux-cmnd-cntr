@@ -219,6 +219,13 @@ QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -t . -v
 Parsers are tested against hand-written samples in `tests/fixtures/` that follow each tool's
 documented output format. They are not yet captured from a real Bazzite machine.
 
+## Look
+
+The app follows your Plasma theme: colours with the accent, fonts and icons. Installed as the RPM
+it uses KDE's own Breeze style; installed with the stopgap installer it uses Qt's Fusion style
+with Plasma's colours, which is close but not identical. After changing the Plasma theme, start the
+app again.
+
 ## Gamepad
 
 A gamepad works too: the D-pad or left stick moves between operations, D-pad left/right
