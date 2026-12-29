@@ -62,8 +62,8 @@ python3 -m venv -- "$NEW_DIR/venv"
 PIP=("$NEW_DIR/venv/bin/python" -m pip --isolated --disable-pip-version-check --no-cache-dir --quiet)
 "${PIP[@]}" install --require-hashes --only-binary=:all: -r "$WORK/src/packaging/requirements.lock"
 "${PIP[@]}" install --no-deps --no-build-isolation --no-index -- "$WORK/src"
-# Where this was installed from, so the app's "Terminal Commands" can show the update command
-# with the right folder. Only shown as text; the app never runs it.
+# Where this was installed from, so the app's "Terminal Commands" can fill in the repository
+# folder for the update command (the person still chooses to run it).
 case "$SRC" in *$'\n'*) ;; *) printf '%s\n' "$SRC" > "$NEW_DIR/source-folder" ;; esac
 chown -R root:root -- "$NEW_DIR"
 chmod -R go-w -- "$NEW_DIR"

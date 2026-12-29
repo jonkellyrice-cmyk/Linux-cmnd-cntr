@@ -42,6 +42,13 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
    paths that must be root-owned and not group/world-writable, and so must every folder above the
    real file. It passes argument lists directly,
    with a rebuilt environment, a time limit and an output cap. (`tests/backends/test_exec.py`)
+   The one exception is **Terminal Commands** (`lcc/core/terminal_commands.py`): a fixed list of
+   command templates, opened in a visible terminal window (Konsole or Ptyxis, from fixed root-owned
+   paths) that runs bash with the filled-in command, as the person, and stays open. Field values
+   must match their field's pattern and are inserted as single quoted shell words. Only that module
+   opens a terminal, and only with a command built from its list; anything needing an
+   administrator uses `sudo` in that window, so the app gains no power the person's own account
+   does not have. (`tests/core/test_terminal_commands.py`, `tests/security/`)
 5. **Honest results.** Every outcome is OK, Warning, Failed, Not supported or Unknown. Missing
    tools or services report "Not supported", never "healthy". A result that could not actually be
    checked is Unknown, never OK: a log the account may not read, a system update rpm-ostree has

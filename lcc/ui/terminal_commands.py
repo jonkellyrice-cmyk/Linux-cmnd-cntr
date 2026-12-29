@@ -1,119 +1,133 @@
-"""Terminal Commands: ready-made commands to copy and paste into a terminal yourself.
+"""The Terminal Commands window: each command as a small form, with Run in Terminal and Copy.
 
-The app never runs these. It only shows them and copies one to the clipboard when asked. They
-use the normal, separately trusted tools (git, sudo and the repository's own installer), so
-nothing here gives the app any new power. The update command uses the folder the app was
-installed from, which packaging/install.sh records.
+Each field is an editable drop-down: pick a known choice, or type. Run and Copy work only when
+every field is valid; the line under the fields shows the exact command that would run. The
+building and checking of commands is in lcc.core.terminal_commands; this file only shows them.
 """
 from __future__ import annotations
 
-import shlex
-from dataclasses import dataclass
-from pathlib import Path
+from typing import Callable
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QIcon
-from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFrame, QHBoxLayout, QLabel, QLineEdit, QPushButton,
-                               QScrollArea, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame, QHBoxLayout, QLabel,
+                               QLineEdit, QPushButton, QScrollArea, QVBoxLayout, QWidget)
 
+from lcc.backends.exec import NoTerminal, find_terminal
+from lcc.core import terminal_commands as tc
 from lcc.ui.theme import fixed_font
 
-SOURCE_FOLDER_FILE = "/usr/local/lib/linux-command-center/source-folder"
-DEFAULT_FOLDER = "~/Linux-cmnd-cntr"  # where `git clone` puts it, from the home folder
-REPOSITORY = "https://github.com/jonkellyrice-cmyk/Linux-cmnd-cntr.git"
-
-HOW_TO = ("The app never runs these. Press Copy, open a terminal (Konsole), paste with Ctrl+Shift+V "
-          "and press Enter. Commands with sudo ask for your password in the terminal.")
+HOW_TO = ("Run in Terminal opens a terminal window that shows the command and runs it; commands marked "
+          "“asks for your password” ask in that window. Copy puts the command on the clipboard, to paste "
+          "into a terminal yourself (Ctrl+Shift+V).")
 
 
-@dataclass(frozen=True)
-class TerminalCommand:
-    title: str
-    explanation: str
-    command: str
+class CommandCard(QFrame):
+    def __init__(self, command: tc.TerminalCommand, run: Callable[[str, dict], str],
+                 can_run: bool, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.command, self._run = command, run
+        self.setFrameShape(QFrame.StyledPanel)
+        lay = QVBoxLayout(self)
+        heading = command.title + (" · asks for your password" if command.admin else "")
+        lay.addWidget(QLabel(f"<b>{heading}</b>"))
+        explanation = QLabel(command.explanation)
+        explanation.setWordWrap(True)
+        lay.addWidget(explanation)
+        self.inputs: dict[str, QComboBox] = {}
+        if command.fields:
+            form = QFormLayout()
+            for f in command.fields:
+                box = QComboBox()
+                box.setEditable(True)
+                box.setInsertPolicy(QComboBox.NoInsert)
+                try:
+                    choices = f.options()
+                except Exception:  # noqa: BLE001 - no choices is fine: the field can still be typed
+                    choices = []
+                box.addItems(choices)
+                box.setToolTip(f.help)
+                box.setAccessibleName(f.label)
+                box.lineEdit().setPlaceholderText(f.help or f.label)
+                box.currentTextChanged.connect(self.update_preview)
+                self.inputs[f.name] = box
+                form.addRow(f.label, box)
+            lay.addLayout(form)
+        self.preview = QLineEdit()
+        self.preview.setReadOnly(True)
+        self.preview.setFont(fixed_font())
+        self.preview.setAccessibleName(f"Command: {command.title}")
+        self.problem = QLabel()
+        self.problem.setWordWrap(True)
+        row = QHBoxLayout()
+        row.addWidget(self.preview, 1)
+        self.run_button = QPushButton(QIcon.fromTheme("utilities-terminal"), "Run in Terminal")
+        self.run_button.setAccessibleName(f"Run in a terminal: {command.title}")
+        self.run_button.clicked.connect(self.run)
+        self.copy_button = QPushButton(QIcon.fromTheme("edit-copy"), "Copy")
+        self.copy_button.setAccessibleName(f"Copy the command: {command.title}")
+        self.copy_button.clicked.connect(self.copy)
+        self.can_run = can_run
+        if not can_run:
+            self.run_button.setToolTip("No terminal app (Konsole or Ptyxis) was found; use Copy instead.")
+        row.addWidget(self.run_button)
+        row.addWidget(self.copy_button)
+        lay.addLayout(row)
+        lay.addWidget(self.problem)
+        self.update_preview()
 
+    def values(self) -> dict[str, str]:
+        return {name: box.currentText() for name, box in self.inputs.items()}
 
-def source_folder(path: str = SOURCE_FOLDER_FILE) -> str | None:
-    """The folder the app was installed from, if the installer recorded a sensible one."""
-    try:
-        text = Path(path).read_text(encoding="utf-8")[:4097]
-    except (OSError, ValueError):
-        return None
-    lines = text.splitlines()
-    folder = lines[0] if len(lines) == 1 else ""
-    if not folder.startswith("/") or len(folder) > 4096 or any(ord(c) < 32 or ord(c) == 127 for c in folder):
-        return None
-    return folder
+    def rendered(self) -> str | None:
+        try:
+            return tc.render(self.command, self.values())
+        except tc.CommandError as exc:
+            self.problem.setText(str(exc))
+            return None
 
+    def update_preview(self, *_args) -> None:
+        self.problem.setText("")
+        text = self.rendered()
+        self.preview.setText(text or "")
+        self.preview.setCursorPosition(0)
+        self.run_button.setEnabled(text is not None and self.can_run)
+        self.copy_button.setEnabled(text is not None)
 
-def folder_argument(folder: str | None) -> str:
-    """The folder, safe to paste: quoted, except the default, whose ~ must stay unquoted."""
-    return shlex.quote(folder) if folder else DEFAULT_FOLDER
+    def run(self) -> None:
+        if self.rendered() is None:
+            return
+        try:
+            used = self._run(self.command.id, self.values())
+            self.problem.setText(f"Opened in {used}.")
+        except (NoTerminal, OSError) as exc:
+            self.problem.setText(f"Could not open a terminal ({exc}). Use Copy instead.")
 
-
-def terminal_commands(folder: str | None) -> list[TerminalCommand]:
-    where = folder_argument(folder)
-    note = "" if folder else (f" (This assumes the repository folder is {DEFAULT_FOLDER}; change it if yours "
-                              "is somewhere else.)")
-    return [
-        TerminalCommand(
-            "Update Linux Command Center",
-            "Downloads the newest version into your repository folder and installs it. Close the app first, "
-            "and open it again afterwards. Also use this if the app stops opening after a big system update."
-            + note,
-            f"cd {where} && git pull --ff-only && sudo ./packaging/install.sh"),
-        TerminalCommand(
-            "Open the app from the terminal",
-            "Starts the app with its messages shown in the terminal. Useful if it will not open from the app "
-            "menu: the terminal shows why.",
-            "linux-command-center"),
-        TerminalCommand(
-            "Remove Linux Command Center",
-            "Removes the app and its menu entry. Your settings and self-test reports are kept." + note,
-            f"cd {where} && sudo ./packaging/uninstall.sh"),
-        TerminalCommand(
-            "Download the repository again",
-            "Only if the repository folder is gone: downloads a fresh copy into your home folder. Then use "
-            "“Update Linux Command Center”.",
-            f"cd ~ && git clone {REPOSITORY}"),
-    ]
+    def copy(self) -> None:
+        text = self.rendered()
+        if text is None:
+            return
+        QGuiApplication.clipboard().setText(text)
+        self.copy_button.setText("Copied")
+        QTimer.singleShot(2000, self.copy_button, lambda: self.copy_button.setText("Copy"))
 
 
 class TerminalCommandsDialog(QDialog):
-    def __init__(self, commands: list[TerminalCommand], parent: QWidget | None = None) -> None:
+    def __init__(self, parent: QWidget | None = None, run: Callable[[str, dict], str] = tc.run_in_terminal,
+                 can_run: bool | None = None, commands: tuple[tc.TerminalCommand, ...] = tc.COMMANDS) -> None:
         super().__init__(parent)
         self.setWindowTitle("Terminal Commands")
-        self.resize(760, 520)
-        self.copy_buttons: list[QPushButton] = []
+        self.resize(780, 560)
+        can_run = find_terminal() is not None if can_run is None else can_run
         outer = QVBoxLayout(self)
         how = QLabel(HOW_TO)
         how.setWordWrap(True)
         outer.addWidget(how)
         body = QWidget()
         lay = QVBoxLayout(body)
-        for item in commands:
-            frame = QFrame()
-            frame.setFrameShape(QFrame.StyledPanel)
-            fl = QVBoxLayout(frame)
-            title = QLabel(f"<b>{item.title}</b>")
-            explanation = QLabel(item.explanation)
-            explanation.setWordWrap(True)
-            row = QHBoxLayout()
-            text = QLineEdit(item.command)
-            text.setReadOnly(True)
-            text.setFont(fixed_font())
-            text.setCursorPosition(0)
-            text.setAccessibleName(f"Command: {item.title}")
-            copy = QPushButton(QIcon.fromTheme("edit-copy"), "Copy")
-            copy.setAccessibleName(f"Copy the command: {item.title}")
-            copy.clicked.connect(lambda _c=False, c=item.command, b=copy: self.copy(c, b))
-            self.copy_buttons.append(copy)
-            row.addWidget(text, 1)
-            row.addWidget(copy)
-            fl.addWidget(title)
-            fl.addWidget(explanation)
-            fl.addLayout(row)
-            lay.addWidget(frame)
+        self.cards = [CommandCard(c, run, can_run) for c in commands]
+        for card in self.cards:
+            lay.addWidget(card)
         lay.addStretch(1)
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -122,10 +136,5 @@ class TerminalCommandsDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
         outer.addWidget(buttons)
-        if self.copy_buttons:
-            self.copy_buttons[0].setFocus(Qt.OtherFocusReason)
-
-    def copy(self, command: str, button: QPushButton) -> None:
-        QGuiApplication.clipboard().setText(command)
-        button.setText("Copied")
-        QTimer.singleShot(2000, button, lambda: button.setText("Copy"))  # skipped if the dialog is gone
+        if self.cards:
+            self.cards[0].run_button.setFocus(Qt.OtherFocusReason)
