@@ -43,7 +43,7 @@ class Rendering(unittest.TestCase):
     def test_all_good(self):
         text = render(self.report(Check("A", "One", WORKS, "fine", 0.2), Check("A", "Two", NOT_HERE, "absent")))
         self.assertIn("Everything that could be checked on this computer works", text)
-        self.assertIn("| One | ✅ Works | 0.2 s | fine |", text)
+        self.assertIn("| One | Works | 0.2 s | fine |", text)
         self.assertNotIn("Problems, and why", text)
         self.assertIn("What the self-test does not check", text)
 
@@ -63,7 +63,7 @@ class Rendering(unittest.TestCase):
 
     def test_table_cells_cannot_break_the_table(self):
         text = render(self.report(Check("A", "x|y", WORKS, "a\nb|c")))
-        self.assertIn("| x\\|y | ✅ Works | 0.0 s | a b\\|c |", text)
+        self.assertIn("| x\\|y | Works | 0.0 s | a b\\|c |", text)
 
     def test_report_is_redacted(self):
         text = render(self.report(Check("A", "Net", WORKS, "address 10.0.0.5 on box1")), {"box1": "[computer name]"})

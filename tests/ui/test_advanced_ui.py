@@ -62,7 +62,7 @@ class AdvancedWindow(unittest.TestCase):
         win = self.make(RiskLevel.MODERATE)
         self.assertFalse(win.advanced_banner.isVisible())
         self.assertFalse(win.cards["demo.high"].button.isEnabled())
-        self.assertIn("--advanced", win.cards["demo.high"].allowed_note.text())
+        self.assertIn("Mode button", win.cards["demo.high"].allowed_note.text())
         self.assertTrue(win.cards["demo.moderate"].button.isEnabled())
 
     def test_advanced_session_shows_banner_and_needs_understanding(self):

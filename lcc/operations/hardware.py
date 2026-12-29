@@ -141,9 +141,10 @@ def build_temperatures(readings: list[tuple[str, str, float, float | None]]) -> 
         statuses.append(st)
         rows.append((_SENSOR_NAMES.get(chip, chip), label, f"{c:.0f} °C", f"{crit:.0f} °C" if crit else "—"))
     overall = worst(*statuses)
+    hot = "; ".join(f"{r[0]} ({r[1]}) at {r[2]}" for r, s in zip(rows, statuses) if s is overall)
     summary = {Status.OK: "All temperatures are within normal range.",
-               Status.WARNING: "Something is running hot.",
-               Status.FAILED: "A component is close to its critical temperature."}[overall]
+               Status.WARNING: f"Running hot: {hot}.",
+               Status.FAILED: f"Close to its critical temperature: {hot}."}[overall]
     return Result(overall, summary, (Table("Temperatures", ("Component", "Sensor", "Now", "Critical at"),
                                             tuple(rows), tuple(statuses)),))
 

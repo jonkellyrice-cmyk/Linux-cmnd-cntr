@@ -9,3 +9,12 @@ Type=Application
 Categories=System;Monitor;
 Keywords=system;disk;drive;storage;gpu;nvidia;network;process;task manager;control panel;logs;updates;
 StartupNotify=true
+Actions=maintenance;advanced;
+
+[Desktop Action maintenance]
+Name=Open with Maintenance On
+Exec=linux-command-center --enable-maintenance
+
+[Desktop Action advanced]
+Name=Open in Advanced Mode
+Exec=linux-command-center --advanced

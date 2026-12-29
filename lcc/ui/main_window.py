@@ -1,12 +1,14 @@
 """Main window: category sidebar, search, operation cards and the result pane."""
 from __future__ import annotations
 
+import sys
 import time
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
 from PySide6.QtGui import QIcon, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
-                               QMessageBox, QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+                               QMenu, QMessageBox, QPushButton, QScrollArea, QSplitter, QToolButton, QVBoxLayout,
+                               QWidget)
 
 from lcc.core.model import Result, RiskLevel, Status
 from lcc.core.prefs import MemoryPrefsStore, PrefsStore
@@ -14,6 +16,7 @@ from lcc.core.registry import Category, Registry
 from lcc.core.service import CONFIRM_AT, OperationRefused, OperationService
 from lcc.ui.confirm_dialog import ConfirmDialog
 from lcc.ui.gamepad import GamepadNavigator
+from lcc.ui.icons import CATEGORY_ICONS, SIDEBAR_ICONS, first_icon
 from lcc.ui.operation_card import OperationCard
 from lcc.ui.result_view import ResultView
 from lcc.ui.theme import RISK_COLOURS, rgba
@@ -22,13 +25,7 @@ APP_TITLE = "Linux Command Center"
 _ALL = "All operations"
 _FAVOURITES = "Favourites"
 _RECENT = "Recent"
-_CATEGORY_ICONS = {
-    Category.STORAGE: "drive-harddisk", Category.HARDWARE: "computer", Category.GRAPHICS: "video-display",
-    Category.PROCESSES: "utilities-system-monitor", Category.NETWORK: "network-wired",
-    Category.SOFTWARE: "system-software-install", Category.SYSTEM: "preferences-system",
-    Category.MAINTENANCE: "system-software-update",
-    Category.ADVANCED: "preferences-system-services",
-}
+_CATEGORY_ICONS = CATEGORY_ICONS
 
 
 class _Signals(QObject):
@@ -96,10 +93,27 @@ class _PreviewJob(QRunnable):
         self.signals.previewed.emit(self.op_id, result, token)
 
 
-MAINTENANCE_OFF_NOTE = ("Maintenance is off. To use this, start the app with maintenance turned on "
-                        "(linux-command-center --enable-maintenance).")
-ADVANCED_OFF_NOTE = ("Advanced Mode is off. To use this, start the app in Advanced Mode "
-                     "(linux-command-center --advanced).")
+MAINTENANCE_OFF_NOTE = ("Maintenance is off. To use this, choose Maintenance with the Mode button at the top; "
+                        "the app restarts in that mode.")
+ADVANCED_OFF_NOTE = ("Advanced Mode is off. To use this, choose Advanced with the Mode button at the top; "
+                     "the app restarts in that mode.")
+# The modes, as the app's start-up switches (lcc.ui.app.session_ceiling). A mode is fixed for a
+# session, so changing it starts the app again with the matching switch.
+MODES = (
+    (RiskLevel.READ_ONLY, "Read-only", (), "Only look at the computer. Nothing can be changed."),
+    (RiskLevel.MODERATE, "Maintenance", ("--enable-maintenance",),
+     "Also update, install and remove apps, and update or roll back the system. Each change is previewed "
+     "first, and you confirm it; the system asks for your password."),
+    (RiskLevel.HIGH, "Advanced", ("--advanced",),
+     "Everything in Maintenance, and also start, stop and switch off services. Mistakes here can stop parts "
+     "of the system working until the next restart. Each change is previewed and confirmed."),
+)
+
+
+def launch_detached(args: list[str]) -> bool:
+    """Start this app again as its own process, with the same Python, and the given switches."""
+    from PySide6.QtCore import QProcess
+    return QProcess.startDetached(sys.executable, ["-m", "lcc", *args])[0]
 ADVANCED_BANNER = ("Advanced Mode is on. Operations marked “High risk” can stop or change parts of the system. "
                    "Each one is previewed and needs your confirmation and the system's permission.")
 
@@ -130,9 +144,9 @@ class MainWindow(QMainWindow):
         self.sidebar = QListWidget()
         self.sidebar.setAccessibleName("Categories")
         self.sidebar.setMaximumWidth(230)
-        for name, icon in ([(_ALL, "view-list-details"), (_FAVOURITES, "starred"), (_RECENT, "document-open-recent")]
-                           + [(c.value, _CATEGORY_ICONS[c]) for c in Category]):
-            item = QListWidgetItem(QIcon.fromTheme(icon), name)
+        for name, icons in ([(n, SIDEBAR_ICONS[n]) for n in (_ALL, _FAVOURITES, _RECENT)]
+                            + [(c.value, (_CATEGORY_ICONS[c],)) for c in Category]):
+            item = QListWidgetItem(first_icon(icons), name)
             self.sidebar.addItem(item)
         self.sidebar.currentTextChanged.connect(lambda _t: self.refresh_cards())
 
@@ -146,6 +160,12 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence.Find, self, activated=self.search.setFocus)
 
         self.heading = QLabel()
+        self.compact_toggle = QCheckBox("Compact list")
+        self.compact_toggle.setChecked(True)
+        self.compact_toggle.setToolTip("One line per operation; point at one to see what it does. "
+                                       "Turn off to show every description.")
+        self.compact_toggle.setAccessibleName("Compact list")
+        self.compact_toggle.toggled.connect(self._set_compact)
         self.card_host = QWidget()
         self.card_layout = QVBoxLayout(self.card_host)
         self.card_layout.setAlignment(Qt.AlignTop)
@@ -173,19 +193,43 @@ class MainWindow(QMainWindow):
         self.self_test_button.clicked.connect(self.open_self_test)
         QShortcut(QKeySequence("Ctrl+T"), self, activated=self.open_self_test)
         self.self_test_dialog = None
+        # The mode, and changing it without a terminal: the app restarts in the chosen mode.
+        self.launch = launch_detached  # tests replace it
+        current_mode = next(name for risk, name, _a, _d in MODES if risk == service.max_risk) \
+            if service.max_risk in (m[0] for m in MODES) else "Read-only"
+        self.mode_button = QToolButton()
+        self.mode_button.setText(f"Mode: {current_mode}")
+        self.mode_button.setIcon(QIcon.fromTheme("security-medium" if service.max_risk else "security-high"))
+        self.mode_button.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.mode_button.setPopupMode(QToolButton.InstantPopup)
+        self.mode_button.setAccessibleName(f"Mode: {current_mode}. Change mode")
+        self.mode_button.setToolTip("What this app may do. Changing it restarts the app.")
+        mode_menu = QMenu(self.mode_button)
+        for risk, name, args, description in MODES:
+            action = mode_menu.addAction(name)
+            action.setCheckable(True)
+            action.setChecked(risk == service.max_risk)
+            action.setToolTip(description)
+            action.triggered.connect(lambda _c=False, r=risk: self.change_mode(r))
+        mode_menu.setToolTipsVisible(True)
+        self.mode_button.setMenu(mode_menu)
         top = QHBoxLayout()
         top.addWidget(self.search, 1)
+        top.addWidget(self.mode_button)
         top.addWidget(self.self_test_button)
         mlay.addLayout(top)
-        mlay.addWidget(self.heading)
+        heading_row = QHBoxLayout()
+        heading_row.addWidget(self.heading, 1)
+        heading_row.addWidget(self.compact_toggle)
+        mlay.addLayout(heading_row)
         mlay.addWidget(card_scroll, 1)
 
         self.result_view = ResultView()
         right = QSplitter(Qt.Vertical)
         right.addWidget(middle)
         right.addWidget(self.result_view)
-        right.setStretchFactor(0, 2)
-        right.setStretchFactor(1, 3)
+        right.setStretchFactor(0, 1)
+        right.setStretchFactor(1, 1)
 
         main = QSplitter(Qt.Horizontal)
         main.addWidget(self.sidebar)
@@ -245,15 +289,23 @@ class MainWindow(QMainWindow):
                 # and a card detached before that would appear as its own stray window.
                 w.hide()
             else:
+                w.hide()  # headings and notes: hidden at once, deleted when Qt next gets round to it
                 w.deleteLater()
         ops = self.visible_operations()
         text = self.search.text().strip()
         current = self.sidebar.currentItem().text() if self.sidebar.currentItem() else _ALL
         self.heading.setText(f"<b>{len(ops)} result(s) for “{text}”</b>" if text else f"<b>{current}</b>")
+        grouped = not text and current == _ALL
+        last_category = None
         for op in ops:
+            if grouped and op.category is not last_category:  # a heading per category in the long list
+                last_category = op.category
+                header = QLabel(f"<b>{op.category.value}</b>")
+                header.setContentsMargins(2, 8, 0, 0)
+                self.card_layout.addWidget(header)
             card = self.cards.get(op.id)
             if card is None:
-                card = OperationCard(op)
+                card = OperationCard(op, compact=self.compact_toggle.isChecked())
                 card.run_requested.connect(self.run_operation)
                 card.favourite_toggled.connect(self.toggle_favourite)
                 self.cards[op.id] = card
@@ -269,6 +321,38 @@ class MainWindow(QMainWindow):
                      _RECENT: "Nothing has been run yet."}.get("" if text else current,
                                                                 "No operations match. Try a different word.")
             self.card_layout.addWidget(QLabel(empty))
+
+    def change_mode(self, risk: RiskLevel) -> bool:
+        """Ask, then start the app again in the chosen mode and close this window."""
+        if risk == self.service.max_risk:
+            return False
+        risk_, name, args, description = next(m for m in MODES if m[0] == risk)
+        if self.changes_running():
+            QMessageBox.information(self, "A change is still running",
+                                    "Wait until the change has finished, then change the mode.")
+            return False
+        if not self.confirm_mode(risk, name, description):
+            return False
+        if not self.launch(list(args)):
+            QMessageBox.warning(self, "Could not restart", "The app could not be started again. "
+                                "Open it from the app menu; it starts in read-only mode.")
+            return False
+        self.close()
+        return True
+
+    def confirm_mode(self, risk: RiskLevel, name: str, description: str) -> bool:
+        box = QMessageBox(QMessageBox.Warning if risk >= RiskLevel.HIGH else QMessageBox.Question,
+                          f"Restart in {name} mode?", f"{description}\n\nThe app closes and opens again in "
+                          f"{name} mode. Results shown now are not kept.", parent=self)
+        go = box.addButton(f"Restart in {name} Mode", QMessageBox.AcceptRole)
+        stay = box.addButton("Cancel", QMessageBox.RejectRole)
+        box.setDefaultButton(stay)  # Cancel is the default: Enter or the gamepad's A never switches by accident
+        box.exec()
+        return box.clickedButton() is go
+
+    def _set_compact(self, on: bool) -> None:
+        for card in self.cards.values():
+            card.set_compact(on)
 
     def visible_cards(self) -> list[OperationCard]:
         items = (self.card_layout.itemAt(i).widget() for i in range(self.card_layout.count()))

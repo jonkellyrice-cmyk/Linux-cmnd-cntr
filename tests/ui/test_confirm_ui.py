@@ -114,7 +114,7 @@ class ConfirmFlow(unittest.TestCase):
         for op_id in ("demo.change", "demo.tidy"):
             card = win.cards[op_id]
             self.assertFalse(card.button.isEnabled())
-            self.assertIn("--enable-maintenance", card.allowed_note.text())
+            self.assertIn("Mode button", card.allowed_note.text())
             win.run_operation(op_id)  # even if called directly, the service says no
             self.idle()
             self.assertIn("Not allowed", win.result_view.status_label.text())

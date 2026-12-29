@@ -194,6 +194,9 @@ def apply_desktop_look(app: QApplication, env: dict[str, str] | None = None, hom
     fixed = font(settings, "fixed")
     if fixed is not None:
         theme.FIXED_FONT = fixed
+    data_dirs = [d for d in (env.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if d]
+    folders = [str(Path(env.get("XDG_DATA_HOME") or home / ".local/share") / "icons")] + [f"{d}/icons" for d in data_dirs]
+    QIcon.setThemeSearchPaths(list(dict.fromkeys(QIcon.themeSearchPaths() + folders)))
     icons = settings.get("Icons", {}).get("Theme", "breeze")
     if SCHEME_NAME.match(icons):
         QIcon.setThemeName(icons)
