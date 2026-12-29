@@ -33,7 +33,7 @@ What has been checked, how, and what still needs a person. "Automated" means a t
 | Result status is given in words (OK, Warning, Failed…), not by colour alone | Automated, and status symbols (● ▲ ✖ ○ ?) differ in shape |
 | Favourite state is announced ("In favourites" / "Not in favourites") | Set as the star's accessible description; not heard through a reader |
 | Orca (or KDE's screen reader setup) reads the window sensibly | **Not checked** |
-| Readable in KDE's dark and light themes; the focused control is easy to see from a couch | **Not checked** on a real display |
+| Readable in KDE's dark and light themes; the focused control is easy to see from a couch | Follows Plasma's colour scheme and fonts (`test_desktop_look`); **not checked** on a real display |
 | Larger system font sizes do not clip cards or results | **Not checked** |
 | Confirmation dialog and the "maintenance is off" note read sensibly with a screen reader (Phase 3) | **Not checked** |
 | The system's own permission prompt appears above the app, also in Gaming Mode (Phase 3) | **Not checked** |

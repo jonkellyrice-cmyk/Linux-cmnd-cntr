@@ -15,6 +15,7 @@ from lcc.core.prefs import PrefsStore
 from lcc.core.service import OperationService
 from lcc.operations import build_registry
 from lcc.platform.detect import Context
+from lcc.ui.desktop_look import apply_desktop_look
 from lcc.ui.main_window import APP_TITLE, MainWindow
 
 APP_ID = "io.github.jonkellyrice.LinuxCommandCenter"
@@ -52,6 +53,12 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName(APP_TITLE)
     app.setApplicationVersion(__version__)
     app.setDesktopFileName(APP_ID)
+    try:  # cosmetic only: a problem here must never stop the app
+        look = apply_desktop_look(app)
+    except Exception as exc:  # noqa: BLE001
+        look = f"Desktop look: could not follow the Plasma theme ({exc}); Qt's default look is kept."
+    if os.environ.get("LCC_DEBUG_LOOK"):
+        print(look, file=sys.stderr)
     app.setWindowIcon(QIcon.fromTheme("utilities-system-monitor"))
     ctx = Context.default()
     registry = build_registry()

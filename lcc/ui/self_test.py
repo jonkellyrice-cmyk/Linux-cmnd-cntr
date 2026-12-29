@@ -4,12 +4,13 @@ The test is read-only (lcc.selftest.runner); it runs on a worker thread so the w
 from __future__ import annotations
 
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, Signal
-from PySide6.QtGui import QFontDatabase, QGuiApplication
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPlainTextEdit, QProgressBar, QPushButton,
                                QVBoxLayout)
 
 from lcc.selftest import runner
 from lcc.selftest.report import PROBLEMS, redact
+from lcc.ui.theme import fixed_font
 
 INTRO = ("Checks that everything in this app works on this computer, and times each check. "
          "It changes nothing. It usually takes a minute or two; checking for updates can take longer.")
@@ -66,7 +67,7 @@ class SelfTestDialog(QDialog):
         self.report = QPlainTextEdit()
         self.report.setReadOnly(True)
         self.report.setAccessibleName("Self-test report")
-        self.report.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+        self.report.setFont(fixed_font())
         self.report.setPlaceholderText("The report appears here when the test has finished.")
         self.saved = QLabel()
         self.saved.setTextInteractionFlags(Qt.TextSelectableByMouse)
