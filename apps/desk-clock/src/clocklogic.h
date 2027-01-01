@@ -20,7 +20,7 @@ QString spokenTime(const QTime &time, bool use24Hour);
 // :00, :15, :30 and :45. everyMinutes must divide into an hour or a day (5, 10, 15, 20, 30, 60, 120...);
 // 0 or less means never (an invalid QDateTime).
 QDateTime nextAnnouncement(const QDateTime &now, int everyMinutes);
-// The intervals offered in the settings, in minutes; 0 is "off".
-const QList<int> &announceChoices();
+// The warning intervals offered, in minutes; 0 is "off".
+const QList<int> &intervalChoices();
 
 }  // namespace clocklogic

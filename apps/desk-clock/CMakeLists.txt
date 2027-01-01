@@ -15,6 +15,10 @@ add_subdirectory(../common lcc-kit)
 add_library(desk-clock-core STATIC
     src/clocklogic.h src/clocklogic.cpp
     src/clockcontroller.h src/clockcontroller.cpp
+    src/chimes.h src/chimes.cpp
+    src/timerlogic.h src/timerlogic.cpp
+    src/timermodel.h src/timermodel.cpp
+    src/wiring.h
 )
 target_include_directories(desk-clock-core PUBLIC src)
 target_link_libraries(desk-clock-core PUBLIC Qt6::Core Qt6::Gui lcc-kit)

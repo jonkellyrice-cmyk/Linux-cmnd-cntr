@@ -1,4 +1,4 @@
-// Desk Clock: a borderless clock for the desktop that can speak the time.
+// Desk Clock: a borderless clock for the desktop, with alarms, timers, countdowns and a stopwatch.
 #include <QGuiApplication>
 #include <QIcon>
 #include <QQmlApplicationEngine>
@@ -7,6 +7,8 @@
 #include <QSettings>
 
 #include "clockcontroller.h"
+#include "timermodel.h"
+#include "wiring.h"
 #include "windowtools.h"
 
 int main(int argc, char *argv[])
@@ -21,11 +23,14 @@ int main(int argc, char *argv[])
 
     QSettings settings(QStringLiteral("lcc"), QStringLiteral("DeskClock"));
     ClockController clock(&settings);
+    TimerModel timers(&settings);
+    connectTimersToClock(clock, timers);
     lcc::WindowTools windowTools;
 
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("Clock"), &clock);
     engine.rootContext()->setContextProperty(QStringLiteral("WindowTools"), &windowTools);
+    engine.rootContext()->setContextProperty(QStringLiteral("Timers"), &timers);
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreated, &app, [](QObject *object, const QUrl &) {
         if (!object)
             QCoreApplication::exit(1);

@@ -1,6 +1,8 @@
 // The clock on the desktop: drag anywhere to move, the corner to resize, right-click for the menu.
+// Running timers show under the time; when an alarm or timer goes off, Stop and Snooze appear.
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import QtQuick.Window
 
 Window {
@@ -17,6 +19,8 @@ Window {
     Timer { id: saveSize; interval: 600; onTriggered: { Clock.windowWidth = win.width; Clock.windowHeight = win.height } }
     onWidthChanged: saveSize.restart()
     onHeightChanged: saveSize.restart()
+
+    readonly property bool hasTimers: Timers.faceText !== ""
 
     Rectangle {
         id: face
@@ -46,7 +50,7 @@ Window {
             Text {
                 id: timeLabel
                 width: parent.width
-                height: face.height * (Clock.showDate ? 0.62 : 0.8)
+                height: face.height * (0.8 - (Clock.showDate ? 0.18 : 0) - (win.hasTimers ? 0.15 : 0))
                 text: Clock.timeText
                 color: Clock.textColor
                 font.family: Clock.fontFamily
@@ -71,6 +75,28 @@ Window {
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }
+            Text {
+                visible: win.hasTimers
+                width: parent.width
+                height: face.height * 0.15
+                text: Timers.faceText
+                color: Clock.textColor
+                opacity: timersLine.containsMouse ? 1.0 : 0.85
+                font.family: Clock.fontFamily
+                font.bold: true
+                font.pixelSize: 200
+                minimumPixelSize: 6
+                fontSizeMode: Text.Fit
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+                MouseArea {
+                    id: timersLine
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: timersWindow.show()
+                }
+            }
         }
 
         // Speaker: sound on or off. Always there, brighter under the mouse.
@@ -91,7 +117,7 @@ Window {
             }
             ToolTip.visible: speakerArea.containsMouse
             ToolTip.delay: 600
-            ToolTip.text: Clock.soundOn ? "Sound on. " + Clock.nextAnnouncementText : "Sound off"
+            ToolTip.text: Clock.soundOn ? "Sound on" : "Sound off (alarms and warnings are silent)"
         }
 
         // Resize grip in the bottom-right corner.
@@ -125,8 +151,57 @@ Window {
         }
     }
 
+    // When an alarm or timer goes off: what it is, with Stop and Snooze. Covers the face until answered.
+    Rectangle {
+        id: ringingBanner
+        readonly property var first: Timers.ringing.length > 0 ? Timers.ringing[0] : null
+        visible: first !== null
+        anchors.fill: parent
+        radius: Clock.cornerRadius
+        color: Qt.rgba(Clock.backgroundColor.r, Clock.backgroundColor.g, Clock.backgroundColor.b, 1.0)
+        border.color: Clock.textColor
+        border.width: 2
+        MouseArea { anchors.fill: parent; onPressed: WindowTools.startMove(win) }
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 8
+            spacing: 4
+            Text {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                text: ringingBanner.first ? ringingBanner.first.name : ""
+                color: Clock.textColor
+                font.family: Clock.fontFamily
+                font.bold: true
+                font.pixelSize: 200
+                minimumPixelSize: 8
+                fontSizeMode: Text.Fit
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                Button {
+                    text: "Stop"
+                    highlighted: true
+                    onClicked: { Timers.stopRinging(ringingBanner.first.id); Clock.stopSound() }
+                }
+                Button {
+                    text: "Snooze " + Timers.snoozeMinutes + " min"
+                    onClicked: { Timers.snooze(ringingBanner.first.id); Clock.stopSound() }
+                }
+                Button {
+                    visible: Timers.ringing.length > 1
+                    text: "Stop all (" + Timers.ringing.length + ")"
+                    onClicked: { Timers.stopAllRinging(); Clock.stopSound() }
+                }
+            }
+        }
+    }
+
     Menu {
         id: menu
+        MenuItem { text: "Alarms and timers…"; onTriggered: timersWindow.show() }
         MenuItem { text: "Say the time now"; onTriggered: Clock.sayTimeNow() }
         MenuItem {
             text: Clock.soundOn ? "Turn sound off" : "Turn sound on"
@@ -146,4 +221,5 @@ Window {
     }
 
     SettingsWindow { id: settings }
+    TimersWindow { id: timersWindow }
 }

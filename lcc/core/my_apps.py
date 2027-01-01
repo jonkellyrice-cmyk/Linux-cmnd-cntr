@@ -24,9 +24,9 @@ class HomeApp:
 APPS: tuple[HomeApp, ...] = (
     HomeApp(
         "local.lcc.DeskClock", "desk-clock", "Desk Clock",
-        "A clock for the desktop: drag it anywhere, resize it, change its look. A speaker button turns "
-        "sound on or off, and it says the time every 15 minutes (or as often as you choose). "
-        "Alarms, a stopwatch and countdowns are planned.",
+        "A clock for the desktop: drag it anywhere, resize it, change its look. Alarms, timers, "
+        "countdowns to a time of day and a stopwatch, each with spoken warnings at the interval you "
+        "choose. An optional Big Ben chime on the hour, and a speaker button for sound on or off.",
         ("local.lcc.DeskClock", "preferences-system-time", "clock")),
 )
 

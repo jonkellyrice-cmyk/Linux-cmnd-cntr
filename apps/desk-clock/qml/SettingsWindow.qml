@@ -1,4 +1,4 @@
-// Clock settings: look, time format, spoken time and sound. Changes apply at once and are saved.
+// Clock settings: look, time format, the hourly bell and sound. Changes apply at once and are saved.
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
@@ -16,12 +16,6 @@ Window {
 
     property var swatches: ["#f5f7fa", "#2b2b2b", "#000000", "#12161c", "#f4efe3", "#39f3ff",
                             "#ffb000", "#7CFC00", "#ff5c8a", "#8ab4f8"]
-
-    function minutesLabel(m) {
-        if (m === 0) return "Off"
-        if (m < 60) return "Every " + m + " minutes"
-        return m === 60 ? "Every hour" : "Every " + (m / 60) + " hours"
-    }
 
     component ColorRow: RowLayout {
         id: row
@@ -115,24 +109,27 @@ Window {
             }
 
             GroupBox {
-                title: "Spoken time and sound"
+                title: "Sound"
                 Layout.fillWidth: true
                 ColumnLayout {
                     anchors.fill: parent
                     CheckBox { text: "Sound on (the speaker on the clock)"; checked: Clock.soundOn; onToggled: Clock.soundOn = checked }
-                    RowLayout {
-                        Label { text: "Say the time"; Layout.preferredWidth: 110 }
-                        ComboBox {
-                            Layout.fillWidth: true
-                            model: Clock.announceChoices
-                            displayText: dialog.minutesLabel(Clock.announceMinutes)
-                            delegate: ItemDelegate { width: parent ? parent.width : 200; text: dialog.minutesLabel(modelData) }
-                            currentIndex: Clock.announceChoices.indexOf(Clock.announceMinutes)
-                            onActivated: (i) => Clock.announceMinutes = Clock.announceChoices[i]
-                        }
+                    CheckBox {
+                        text: "Ring the hour like Big Ben (a bell strike for each hour)"
+                        checked: Clock.hourlyChime
+                        onToggled: Clock.hourlyChime = checked
                     }
-                    Label { text: Clock.nextAnnouncementText; opacity: 0.7 }
-                    CheckBox { text: "Chime before speaking"; checked: Clock.chime; onToggled: Clock.chime = checked }
+                    RowLayout {
+                        CheckBox {
+                            text: "Play the Westminster tune before the strikes"
+                            enabled: Clock.hourlyChime
+                            checked: Clock.chimeMelody
+                            onToggled: Clock.chimeMelody = checked
+                        }
+                        Item { Layout.fillWidth: true }
+                        Button { text: "Hear it"; onClicked: Clock.testHourChime() }
+                    }
+                    CheckBox { text: "Short chime before spoken messages"; checked: Clock.chime; onToggled: Clock.chime = checked }
                     RowLayout {
                         Label { text: "Voice speed"; Layout.preferredWidth: 110 }
                         Slider {
@@ -167,7 +164,9 @@ Window {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 opacity: 0.7
-                text: "Drag the clock to move it; drag its bottom-right corner to resize. Right-click it for this menu. "
+                text: "Drag the clock to move it; drag its bottom-right corner to resize. Right-click it for alarms, timers, "
+                      + "the stopwatch and these settings. Spoken warnings belong to alarms, timers and the stopwatch; the clock "
+                      + "itself only speaks when you ask it to. "
                       + "It stays on top of other windows and reopens where you left it (set by a KDE window rule; "
                       + "change it in System Settings → Window Management → Window Rules)."
             }
