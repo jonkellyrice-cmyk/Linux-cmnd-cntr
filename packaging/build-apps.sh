@@ -90,7 +90,10 @@ build_one() {
         return 0
     fi
     say "Building $id (the first build downloads KDE's build kit: about 1-2 GB, once)"
-    if flatpak run "$BUILDER" --user --install --install-deps-from=flathub --force-clean --ccache \
+    local extra=()
+    # flatpak-builder caches through FUSE; where that is not usable (some containers), build without it.
+    [ -r /dev/fuse ] && [ -w /dev/fuse ] || extra=(--disable-rofiles-fuse)
+    if flatpak run "$BUILDER" --user --install --install-deps-from=flathub --force-clean --ccache "${extra[@]}" \
             --state-dir="$STATE/flatpak-builder" "$STATE/build/$id" "$manifest"; then
         printf '%s\n' "$print" > "$stamp"
         add_window_rule "$id" "$dir/kwin-rule.ini"
