@@ -74,6 +74,16 @@ class NoEscalationPaths(unittest.TestCase):
         self.assertEqual(set(ex.TERMINALS), {"konsole", "ptyxis"})
         self.assertFalse(set(ex.TERMINALS) & set(ex.ALLOWED_PROGRAMS))  # not usable as ordinary programs
 
+    def test_only_my_apps_starts_a_home_made_app(self):
+        """The fixed "flatpak run local.lcc.<Name>" launcher is used only by lcc.core.my_apps."""
+        names = {"launch_home_app", "home_app_argv"}
+        users = {name for name, tree in _sources()
+                 if any((isinstance(n, ast.Attribute) and n.attr in names) or (isinstance(n, ast.Name) and n.id in names)
+                        for n in ast.walk(tree))}
+        self.assertEqual(users, {"lcc/backends/exec.py", "lcc/core/my_apps.py"})
+        self.assertTrue(ex.HOME_APP_ID.fullmatch("local.lcc.DeskClock"))
+        self.assertFalse(ex.HOME_APP_ID.fullmatch("org.kde.konsole"))
+
     def test_only_service_operations_reach_the_systemd_control(self):
         users = {name for name, tree in _sources()
                  if any(isinstance(n, ast.Attribute) and n.attr == "systemd_control" for n in ast.walk(tree))}

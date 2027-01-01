@@ -16,6 +16,7 @@ from lcc.core.registry import Category, Registry
 from lcc.core.service import CONFIRM_AT, OperationRefused, OperationService
 from lcc.ui.confirm_dialog import ConfirmDialog
 from lcc.ui.gamepad import GamepadNavigator
+from lcc.ui.my_apps import MyAppsDialog
 from lcc.ui.terminal_commands import TerminalCommandsDialog
 from lcc.ui.icons import CATEGORY_ICONS, SIDEBAR_ICONS, first_icon
 from lcc.ui.operation_card import OperationCard
@@ -201,6 +202,11 @@ class MainWindow(QMainWindow):
                                         "terminal window with one click, or copy it.")
         self.commands_button.setAccessibleName("Terminal commands")
         self.commands_button.clicked.connect(self.open_terminal_commands)
+        self.apps_button = QPushButton("My Apps")
+        self.apps_button.setIcon(QIcon.fromTheme("applications-all", QIcon.fromTheme("start-here-kde")))
+        self.apps_button.setToolTip("Your own small apps, such as Desk Clock: open them, or build them.")
+        self.apps_button.setAccessibleName("My apps")
+        self.apps_button.clicked.connect(self.open_my_apps)
         QShortcut(QKeySequence("Ctrl+T"), self, activated=self.open_self_test)
         self.self_test_dialog = None
         # The mode, and changing it without a terminal: the app restarts in the chosen mode.
@@ -226,6 +232,7 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout()
         top.addWidget(self.search, 1)
         top.addWidget(self.mode_button)
+        top.addWidget(self.apps_button)
         top.addWidget(self.commands_button)
         top.addWidget(self.self_test_button)
         mlay.addLayout(top)
@@ -335,6 +342,12 @@ class MainWindow(QMainWindow):
 
     def open_terminal_commands(self) -> TerminalCommandsDialog:
         dialog = TerminalCommandsDialog(self)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.open()
+        return dialog
+
+    def open_my_apps(self) -> MyAppsDialog:
+        dialog = MyAppsDialog(self)
         dialog.setAttribute(Qt.WA_DeleteOnClose)
         dialog.open()
         return dialog

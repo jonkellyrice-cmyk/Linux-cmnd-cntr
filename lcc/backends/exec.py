@@ -13,6 +13,7 @@ Rules (each one is tested):
 from __future__ import annotations
 
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -263,3 +264,25 @@ def open_terminal(command: str) -> str:
                             env=terminal_env(), shell=False, close_fds=True, start_new_session=True)
     threading.Thread(target=proc.wait, daemon=True).start()  # collect it when the window closes
     return found[0] if found else "terminal"
+
+
+# ---------------------------------------------------------------- My Apps
+# The one place a home-made app is started, for lcc.core.my_apps only (tests check that): the fixed
+# argv "flatpak run <app id>", where the id must be one of the project's own ("local.lcc.<Name>").
+# It runs as the person, in the Flatpak sandbox, detached, with the desktop session's variables.
+
+HOME_APP_ID = re.compile(r"local\.lcc\.[A-Z][A-Za-z0-9]{0,63}")
+
+
+def home_app_argv(app_id: str) -> list[str]:
+    if not isinstance(app_id, str) or not HOME_APP_ID.fullmatch(app_id):
+        raise ExecRefused(f"not one of this project's apps: {app_id!r}")
+    return [resolve("flatpak"), "run", app_id]
+
+
+def launch_home_app(app_id: str) -> None:
+    """Start the home-made app `app_id` and return at once (it keeps running after this app closes)."""
+    argv = home_app_argv(app_id)
+    proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                            env=terminal_env(), shell=False, close_fds=True, start_new_session=True)
+    threading.Thread(target=proc.wait, daemon=True).start()

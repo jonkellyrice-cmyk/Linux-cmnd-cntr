@@ -40,7 +40,7 @@ class TerminalCommandsWindow(unittest.TestCase):
     def test_a_typed_value_is_used_and_a_bad_one_stops_run_and_copy(self):
         card = self.make()["update_app"]
         card.inputs["folder"].setEditText("/var/home/me/my repo")
-        self.assertEqual(card.preview.text(), "cd '/var/home/me/my repo' && git pull --ff-only && sudo ./packaging/install.sh")
+        self.assertEqual(card.preview.text(), "cd '/var/home/me/my repo' && git pull --ff-only && sudo ./packaging/install.sh && ./packaging/build-apps.sh")
         card.inputs["folder"].setEditText("not a folder")
         self.assertFalse(card.run_button.isEnabled())
         self.assertFalse(card.copy_button.isEnabled())
@@ -54,7 +54,7 @@ class TerminalCommandsWindow(unittest.TestCase):
         card.inputs["folder"].setEditText("/srv/lcc")
         card.copy_button.click()
         self.assertEqual(QGuiApplication.clipboard().text(),
-                         "cd /srv/lcc && git pull --ff-only && sudo ./packaging/install.sh")
+                         "cd /srv/lcc && git pull --ff-only && sudo ./packaging/install.sh && ./packaging/build-apps.sh")
         self.assertEqual(card.copy_button.text(), "Copied")
 
     def test_without_a_terminal_copy_still_works(self):

@@ -107,10 +107,16 @@ COMMANDS: tuple[TerminalCommand, ...] = (
         "ujust update", admin=True, icon=("system-upgrade", "update-high")),
     TerminalCommand(
         "update_app", "Update Linux Command Center",
-        "Downloads the newest version into your repository folder and installs it, then you open the app "
-        "again. Also use this if the app stops opening after a big system update.",
-        "cd {folder} && git pull --ff-only && sudo ./packaging/install.sh", (FOLDER_FIELD,), admin=True,
-        icon=("system-software-update", "view-refresh")),
+        "Downloads the newest version into your repository folder and installs it, then builds your "
+        "home-made apps (My Apps); then you open the app again. Also use this if the app stops opening "
+        "after a big system update. The first app build downloads KDE's build kit (about 1-2 GB, once).",
+        "cd {folder} && git pull --ff-only && sudo ./packaging/install.sh && ./packaging/build-apps.sh",
+        (FOLDER_FIELD,), admin=True, icon=("system-software-update", "view-refresh")),
+    TerminalCommand(
+        "build_apps", "Build my apps",
+        "Builds and installs your home-made apps (My Apps) from your repository folder, without updating "
+        "anything else. Only apps that changed are rebuilt. No password needed: they are for your user.",
+        "cd {folder} && ./packaging/build-apps.sh", (FOLDER_FIELD,), icon=("run-build-install", "run-build")),
     TerminalCommand(
         "firmware_updates", "Update firmware",
         "Checks for and installs firmware updates for the motherboard, drives and other devices (through "

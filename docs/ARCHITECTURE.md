@@ -49,6 +49,11 @@ lcc/selftest/    Phase 7: the one-button self-test (runner, Markdown report, --s
    opens a terminal, and only with a command built from its list; anything needing an
    administrator uses `sudo` in that window, so the app gains no power the person's own account
    does not have. (`tests/core/test_terminal_commands.py`, `tests/security/`)
+   **My Apps** (`lcc/core/my_apps.py`) may start one of the project's own Flatpak apps, with the
+   fixed command `flatpak run local.lcc.<Name>`, detached and as the person; the id is checked
+   against that pattern and the app list first. It never builds or installs: that is
+   `packaging/build-apps.sh`, run as the person in a visible terminal. Each app's Flatpak recipe
+   may ask only for a window, the graphics card and sound. (`tests/core/test_my_apps.py`)
 5. **Honest results.** Every outcome is OK, Warning, Failed, Not supported or Unknown. Missing
    tools or services report "Not supported", never "healthy". A result that could not actually be
    checked is Unknown, never OK: a log the account may not read, a system update rpm-ostree has
