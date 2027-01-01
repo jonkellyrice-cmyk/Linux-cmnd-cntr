@@ -43,7 +43,7 @@ class Rendering(unittest.TestCase):
         with no_record():
             self.assertEqual(tc.folder_choices(), ["~/Linux-cmnd-cntr"])
         self.assertEqual(tc.render(tc.get("update_app"), {"folder": "~/Linux-cmnd-cntr"}),
-                         "cd ~/Linux-cmnd-cntr && git pull --ff-only && sudo ./packaging/install.sh")
+                         "cd ~/Linux-cmnd-cntr && git pull --ff-only && sudo ./packaging/install.sh && ./packaging/build-apps.sh")
 
     def test_a_value_is_always_one_word_never_a_second_command(self):
         update = tc.get("update_app")
@@ -52,7 +52,7 @@ class Rendering(unittest.TestCase):
             with self.subTest(value=value):
                 words = shlex.split(tc.render(update, {"folder": value}))
                 self.assertEqual(words, ["cd", value, "&&", "git", "pull", "--ff-only", "&&", "sudo",
-                                         "./packaging/install.sh"])
+                                         "./packaging/install.sh", "&&", "./packaging/build-apps.sh"])
 
     def test_tilde_stays_expandable(self):
         self.assertEqual(tc.shell_word("~/my folder"), "~/'my folder'")
@@ -81,7 +81,7 @@ class Rendering(unittest.TestCase):
     def test_run_in_terminal_opens_only_the_filled_in_command(self):
         opened = []
         tc.run_in_terminal("update_app", {"folder": "/srv/x y"}, opener=lambda c: (opened.append(c), "konsole")[1])
-        self.assertEqual(opened, ["cd '/srv/x y' && git pull --ff-only && sudo ./packaging/install.sh"])
+        self.assertEqual(opened, ["cd '/srv/x y' && git pull --ff-only && sudo ./packaging/install.sh && ./packaging/build-apps.sh"])
         with self.assertRaises(tc.CommandError):
             tc.run_in_terminal("update_app", {"folder": "nope"}, opener=lambda c: self.fail("opened"))
 

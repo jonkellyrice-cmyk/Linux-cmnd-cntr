@@ -65,6 +65,22 @@ The list: update everything (Bazzite's `ujust update`), update Linux Command Cen
 never remove it), restart into the BIOS/UEFI setup (asks you to press Enter first), open the app
 from the terminal, remove it, and download the repository again.
 
+## My Apps
+
+The **My Apps** button opens your own small apps, made for this computer. The first is **Desk
+Clock**: a borderless clock you drag anywhere and resize from its corner, with styles, colours,
+fonts, 12/24-hour time and the date. A speaker button turns sound on or off, and it says the time
+every 15 minutes (or as often as you choose), with a chime. The voice (espeak-ng) is packed inside
+the app, so it works offline. A KDE window rule keeps it on top of other windows and reopens it where
+you left it; change that in System Settings → Window Management → Window Rules.
+
+The apps are written in C++ with Qt and QML, built with CMake, and installed as Flatpaks for your
+user by `packaging/build-apps.sh` (no password). **Update Linux Command Center** runs it after the
+installer; **Build my apps** (in My Apps, or in Terminal Commands) runs only that. The first build
+downloads KDE's runtime and build kit from Flathub, about 1–2 GB, once; later builds skip apps that
+did not change. Each app's sandbox gets only a window, the graphics card and sound: no network and
+no files. The source is in `apps/` (`apps/common` holds the pieces the apps share).
+
 ## Safety model
 
 Operations are classified from 0 (read-only) to 4 (destructive). The classification lives in the

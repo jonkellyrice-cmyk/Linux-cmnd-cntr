@@ -1,0 +1,53 @@
+# Built on your computer by packaging/build-apps.sh (flatpak-builder), for your user only.
+id: local.lcc.DeskClock
+runtime: org.kde.Platform
+runtime-version: '6.10'
+sdk: org.kde.Sdk
+command: desk-clock
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --socket=pulseaudio   # the chime and the spoken time
+cleanup:
+  - /include
+  - /lib/pkgconfig
+  - /lib/cmake
+  - '*.a'
+  - /bin/espeak-ng
+  - /bin/speak-ng
+modules:
+  # The voice, packed in: espeak-ng, built without its own audio output (the clock plays the sound).
+  - name: espeak-ng
+    buildsystem: cmake-ninja
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_SHARED_LIBS=ON
+      - -DENABLE_TESTS=OFF
+      - -DUSE_LIBPCAUDIO=OFF
+      - -DUSE_MBROLA=OFF
+      - -DUSE_ASYNC=OFF
+      - -DESPEAK_COMPAT=OFF
+      # Builds run offline: sonic, which espeak-ng would download, comes from the second source below.
+      - -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+      - -DFETCHCONTENT_SOURCE_DIR_SONIC-GIT=/run/build/espeak-ng/sonic
+    sources:
+      - type: git
+        url: https://github.com/espeak-ng/espeak-ng.git
+        tag: 1.52.0
+        commit: 4870adfa25b1a32b4361592f1be8a40337c58d6c
+      - type: git
+        url: https://github.com/waywardgeek/sonic.git
+        commit: fbf75c3d6d846bad3bb3d456cbc5d07d9fd8c104
+        dest: sonic
+
+  - name: desk-clock
+    buildsystem: cmake-ninja
+    subdir: desk-clock
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DBUILD_TESTING=OFF
+    sources:
+      - type: dir
+        path: ..   # apps/: the clock and the shared lcc-kit
