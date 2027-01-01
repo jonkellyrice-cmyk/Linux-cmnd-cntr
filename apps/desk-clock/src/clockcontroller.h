@@ -1,7 +1,9 @@
-// The clock's state for the window: the time shown, the look (saved between runs), and the voice.
+// The clock's state for the window: the time shown, the look (saved between runs), the hourly bell,
+// and the voice and bells that alarms and timers use.
 #pragma once
 
 #include <QColor>
+#include <QQueue>
 #include <QDateTime>
 #include <QObject>
 #include <QSettings>
@@ -31,7 +33,8 @@ class ClockController : public QObject {
     CLOCK_SETTING(double, backgroundOpacity, BackgroundOpacity)
     CLOCK_SETTING(int, cornerRadius, CornerRadius)
     CLOCK_SETTING(bool, soundOn, SoundOn)
-    CLOCK_SETTING(int, announceMinutes, AnnounceMinutes)
+    CLOCK_SETTING(bool, hourlyChime, HourlyChime)
+    CLOCK_SETTING(bool, chimeMelody, ChimeMelody)
     CLOCK_SETTING(bool, chime, Chime)
     CLOCK_SETTING(int, voiceSpeed, VoiceSpeed)
     CLOCK_SETTING(double, volume, Volume)
@@ -40,9 +43,7 @@ class ClockController : public QObject {
 
     Q_PROPERTY(QString timeText READ timeText NOTIFY tick)
     Q_PROPERTY(QString dateText READ dateText NOTIFY tick)
-    Q_PROPERTY(QString nextAnnouncementText READ nextAnnouncementText NOTIFY scheduleChanged)
     Q_PROPERTY(bool speechAvailable READ speechAvailable CONSTANT)
-    Q_PROPERTY(QVariantList announceChoices READ announceChoices CONSTANT)
     Q_PROPERTY(QStringList presets READ presets CONSTANT)
 
 public:
@@ -51,29 +52,39 @@ public:
 
     QString timeText() const;
     QString dateText() const;
-    QString nextAnnouncementText() const;
     bool speechAvailable() const;
-    QVariantList announceChoices() const;
     QStringList presets() const;
-    QDateTime nextAnnouncement() const { return m_next; }
+    // When the hourly bell next rings (it is always scheduled; it only sounds when hourlyChime is on).
+    QDateTime nextHourChime() const { return m_next; }
 
     Q_INVOKABLE void sayTimeNow();
     Q_INVOKABLE void testVoice();
+    Q_INVOKABLE void testHourChime();
+    // For alarms and timers. All are silent while the speaker is off.
+    Q_INVOKABLE void announce(const QString &text);  // a warning: spoken after what is playing
+    Q_INVOKABLE void ring(const QString &text);      // an alarm going off: bells, then the words, at once
+    Q_INVOKABLE void ringAgain();                    // bells once more, unless something is playing
+    Q_INVOKABLE void stopSound();
     Q_INVOKABLE void applyPreset(const QString &name);
     Q_INVOKABLE void resetLook();
-    // Checks the time: updates the display and speaks when an announcement is due. Called by the timer.
+    // Checks the time: updates the display and rings the hourly bell when due. Called by the timer.
     Q_INVOKABLE void update();
 
 signals:
     void tick();
-    void scheduleChanged();
     void spoke(const QString &text);
+    void chimed(int strikes);
+    void rang(const QString &text);
 
 private:
     QVariant value(const char *key) const;
     bool store(const char *key, const QVariant &value);
     void reschedule();
+    lcc::Pcm voice(const QString &text);
     void speak(const QString &text);
+    void playHourChime(int hour);
+    void enqueue(const lcc::Pcm &pcm);
+    void playNow(const lcc::Pcm &pcm);
 
     QSettings *m_settings;
     Clock m_clock;
@@ -81,6 +92,7 @@ private:
     QDateTime m_now;
     QDateTime m_next;
     lcc::SoundPlayer m_player;
+    QQueue<lcc::Pcm> m_queue;
 };
 
 #undef CLOCK_SETTING

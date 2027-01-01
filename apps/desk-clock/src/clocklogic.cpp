@@ -74,7 +74,7 @@ QDateTime nextAnnouncement(const QDateTime &now, int everyMinutes)
     return next;
 }
 
-const QList<int> &announceChoices()
+const QList<int> &intervalChoices()
 {
     static const QList<int> choices = {0, 5, 10, 15, 20, 30, 60, 120};
     return choices;

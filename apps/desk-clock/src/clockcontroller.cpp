@@ -2,6 +2,7 @@
 
 #include <QHash>
 
+#include "chimes.h"
 #include "clocklogic.h"
 #include "speech.h"
 
@@ -15,7 +16,7 @@ const QHash<QString, QVariant> &defaults()
         {"fontFamily", QString()}, {"bold", true},
         {"textColor", QColor("#f5f7fa")}, {"backgroundColor", QColor("#12161c")},
         {"backgroundOpacity", 0.55}, {"cornerRadius", 14},
-        {"soundOn", true}, {"announceMinutes", 15}, {"chime", true}, {"voiceSpeed", 165}, {"volume", 0.8},
+        {"soundOn", true}, {"hourlyChime", false}, {"chimeMelody", true}, {"chime", true}, {"voiceSpeed", 165}, {"volume", 0.8},
         {"windowWidth", 340}, {"windowHeight", 150},
     };
     return d;
@@ -42,7 +43,7 @@ const QList<Preset> &presetList()
     return p;
 }
 
-const int kLateLimitSeconds = 120;  // after sleep, do not speak a time that has long passed
+const int kLateLimitSeconds = 120;  // after sleep, do not ring an hour that has long passed
 
 }  // namespace
 
@@ -51,10 +52,13 @@ ClockController::ClockController(QSettings *settings, Clock clock, QObject *pare
 {
     m_now = m_clock();
     reschedule();
-    // The shown time and the "next spoken time" line change at once with these settings.
+    // The shown time changes at once with these settings.
     connect(this, &ClockController::use24HourChanged, this, &ClockController::tick);
-    connect(this, &ClockController::use24HourChanged, this, &ClockController::scheduleChanged);
     connect(this, &ClockController::showSecondsChanged, this, &ClockController::tick);
+    connect(&m_player, &lcc::SoundPlayer::finished, this, [this] {
+        if (!m_queue.isEmpty())
+            playNow(m_queue.dequeue());
+    });
     connect(&m_timer, &QTimer::timeout, this, &ClockController::update);
     m_timer.start(250);
 }
@@ -86,6 +90,8 @@ CLOCK_ACCESSORS(QColor, backgroundColor, BackgroundColor, value<QColor>(), v)
 CLOCK_ACCESSORS(double, backgroundOpacity, BackgroundOpacity, toDouble(), qBound(0.0, v, 1.0))
 CLOCK_ACCESSORS(int, cornerRadius, CornerRadius, toInt(), qBound(0, v, 60))
 CLOCK_ACCESSORS(bool, soundOn, SoundOn, toBool(), v)
+CLOCK_ACCESSORS(bool, hourlyChime, HourlyChime, toBool(), v)
+CLOCK_ACCESSORS(bool, chimeMelody, ChimeMelody, toBool(), v)
 CLOCK_ACCESSORS(bool, chime, Chime, toBool(), v)
 CLOCK_ACCESSORS(int, voiceSpeed, VoiceSpeed, toInt(), qBound(80, v, 450))
 CLOCK_ACCESSORS(double, volume, Volume, toDouble(), qBound(0.0, v, 1.0))
@@ -93,40 +99,9 @@ CLOCK_ACCESSORS(int, windowWidth, WindowWidth, toInt(), qBound(80, v, 4000))
 CLOCK_ACCESSORS(int, windowHeight, WindowHeight, toInt(), qBound(40, v, 4000))
 #undef CLOCK_ACCESSORS
 
-int ClockController::announceMinutes() const
-{
-    const int v = value("announceMinutes").toInt();
-    return clocklogic::announceChoices().contains(v) ? v : 15;
-}
-
-void ClockController::setAnnounceMinutes(const int &v)
-{
-    if (!clocklogic::announceChoices().contains(v))
-        return;
-    if (store("announceMinutes", v)) {
-        emit announceMinutesChanged();
-        reschedule();
-    }
-}
-
 QString ClockController::timeText() const { return clocklogic::timeText(m_now.time(), use24Hour(), showSeconds()); }
 QString ClockController::dateText() const { return clocklogic::dateText(m_now.date()); }
 bool ClockController::speechAvailable() const { return lcc::Speech::available(); }
-
-QString ClockController::nextAnnouncementText() const
-{
-    if (!m_next.isValid())
-        return QStringLiteral("Spoken time is off");
-    return QStringLiteral("Next spoken time: ") + clocklogic::timeText(m_next.time(), use24Hour(), false);
-}
-
-QVariantList ClockController::announceChoices() const
-{
-    QVariantList out;
-    for (int m : clocklogic::announceChoices())
-        out << m;
-    return out;
-}
 
 QStringList ClockController::presets() const
 {
@@ -155,8 +130,7 @@ void ClockController::resetLook() { applyPreset(QStringLiteral("Classic")); }
 
 void ClockController::reschedule()
 {
-    m_next = clocklogic::nextAnnouncement(m_now, announceMinutes());
-    emit scheduleChanged();
+    m_next = clocklogic::nextAnnouncement(m_now, 60);
 }
 
 void ClockController::update()
@@ -168,10 +142,10 @@ void ClockController::update()
         emit tick();
     if (m_next.isValid() && now >= m_next) {
         const bool late = m_next.secsTo(now) > kLateLimitSeconds;  // e.g. the computer was asleep
-        if (soundOn() && !late)
-            speak(clocklogic::spokenTime(m_next.time(), use24Hour()));
+        if (hourlyChime() && soundOn() && !late)
+            playHourChime(m_next.time().hour());
         reschedule();
-    } else if (m_next.isValid() && now.secsTo(m_next) > announceMinutes() * 60 + kLateLimitSeconds) {
+    } else if (m_next.isValid() && now.secsTo(m_next) > 3600 + kLateLimitSeconds) {
         reschedule();  // the clock was set back
     }
 }
@@ -180,14 +154,71 @@ void ClockController::sayTimeNow() { speak(clocklogic::spokenTime(m_clock().time
 
 void ClockController::testVoice() { speak(QStringLiteral("This is how the clock sounds.")); }
 
+void ClockController::testHourChime() { playHourChime(m_clock().time().hour()); }
+
+// The voice with its short chime in front (or the chime alone when there is no voice).
+lcc::Pcm ClockController::voice(const QString &text)
+{
+    lcc::Pcm words = lcc::Speech::synthesize(text, voiceSpeed());
+    const int rate = words.isEmpty() ? 22050 : words.sampleRate;
+    QVector<lcc::Pcm> parts;
+    if (chime() || words.isEmpty())  // without a voice, the chime still tells you
+        parts << lcc::tones({{880, 140}, {0, 40}, {660, 220}, {0, 150}}, rate);
+    parts << words;
+    return lcc::join(parts);
+}
+
 void ClockController::speak(const QString &text)
 {
     emit spoke(text);
-    lcc::Pcm voice = lcc::Speech::synthesize(text, voiceSpeed());
-    const int rate = voice.isEmpty() ? 22050 : voice.sampleRate;
-    QVector<lcc::Pcm> parts;
-    if (chime() || voice.isEmpty())  // without a voice, the chime still tells you
-        parts << lcc::tones({{880, 140}, {0, 40}, {660, 220}, {0, 150}}, rate);
-    parts << voice;
-    m_player.play(lcc::join(parts), volume());
+    playNow(voice(text));
+}
+
+void ClockController::playHourChime(int hour)
+{
+    emit chimed(chimes::strikeCount(hour));
+    playNow(lcc::bells(chimes::hourChime(hour, chimeMelody())));
+}
+
+void ClockController::announce(const QString &text)
+{
+    if (!soundOn())
+        return;
+    emit spoke(text);
+    enqueue(voice(text));
+}
+
+void ClockController::ring(const QString &text)
+{
+    emit rang(text);
+    if (!soundOn())
+        return;
+    lcc::Pcm words = lcc::Speech::synthesize(text, voiceSpeed());
+    const lcc::Pcm bells = lcc::bells(chimes::alarmBells(), words.isEmpty() ? 22050 : words.sampleRate, 0.6);
+    playNow(lcc::join({bells, lcc::tones({{0, 300}}, bells.sampleRate), words}));
+}
+
+void ClockController::ringAgain()
+{
+    if (soundOn() && !m_player.isPlaying())
+        playNow(lcc::bells(chimes::alarmBells(), 22050, 0.6));
+}
+
+void ClockController::stopSound()
+{
+    m_queue.clear();
+    m_player.stop();
+}
+
+void ClockController::enqueue(const lcc::Pcm &pcm)
+{
+    if (m_player.isPlaying())
+        m_queue.enqueue(pcm);
+    else
+        playNow(pcm);
+}
+
+void ClockController::playNow(const lcc::Pcm &pcm)
+{
+    m_player.play(pcm, volume());
 }

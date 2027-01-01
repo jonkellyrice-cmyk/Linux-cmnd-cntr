@@ -69,8 +69,12 @@ from the terminal, remove it, and download the repository again.
 
 The **My Apps** button opens your own small apps, made for this computer. The first is **Desk
 Clock**: a borderless clock you drag anywhere and resize from its corner, with styles, colours,
-fonts, 12/24-hour time and the date. A speaker button turns sound on or off, and it says the time
-every 15 minutes (or as often as you choose), with a chime. The voice (espeak-ng) is packed inside
+fonts, 12/24-hour time and the date. Right-click it for **Alarms and timers**: alarms (with a label,
+repeat days and snooze), timers (quick presets or any length), countdowns to a time of day, and a
+stopwatch with laps. Each can warn out loud at an interval you choose (every 15 minutes by default,
+or off), the whole time it runs, and running ones show under the time. The clock itself only speaks
+when asked; it can also ring the hour like Big Ben (the Westminster tune and one strike per hour; off
+by default). A speaker button turns all sound on or off. The voice (espeak-ng) is packed inside
 the app, so it works offline. A KDE window rule keeps it on top of other windows and reopens it where
 you left it; change that in System Settings → Window Management → Window Rules.
 

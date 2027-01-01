@@ -18,6 +18,15 @@ struct Tone {
 
 // Builds a tone sequence as sound (soft start and end on each tone, so no clicks).
 Pcm tones(const QVector<Tone> &sequence, int sampleRate = 22050, double volume = 0.35);
+struct Bell {
+    int startMs;       // when this bell is struck, from the start of the sound
+    double frequency;  // its main pitch, Hz
+    int ringMs;        // how long it rings before it has faded away
+};
+
+// Struck bells, mixed so that they ring over each other like real ones (a few inharmonic partials
+// that fade at different speeds). Scaled so the loudest moment is `volume`.
+Pcm bells(const QVector<Bell> &strikes, int sampleRate = 22050, double volume = 0.5);
 // Joins sounds that share a sample rate (the first one's rate is kept; others are skipped).
 Pcm join(const QVector<Pcm> &parts);
 

@@ -3,5 +3,7 @@
         <file>qml/Main.qml</file>
         <file>qml/SettingsWindow.qml</file>
         <file>qml/SpeakerIcon.qml</file>
+        <file>qml/TimersWindow.qml</file>
+        <file>qml/TimeField.qml</file>
     </qresource>
 </RCC>
