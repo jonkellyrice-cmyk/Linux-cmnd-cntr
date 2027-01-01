@@ -48,7 +48,7 @@ class TerminalCommand:
     explanation: str
     template: str  # shell text; {name} marks a field
     fields: tuple[Field, ...] = ()
-    admin: bool = False  # uses sudo: the terminal asks for the password
+    admin: bool = False  # may ask for an administrator password (sudo in the terminal, or the system's dialog)
     icon: tuple[str, ...] = ("utilities-terminal",)  # freedesktop icon names, first one found is used
 
 
@@ -95,13 +95,46 @@ def render(command: TerminalCommand, values: Mapping[str, str]) -> str:
 FOLDER_FIELD = Field("folder", "Repository folder", FOLDER,
                      "A folder such as ~/Linux-cmnd-cntr or /var/home/you/Linux-cmnd-cntr.", folder_choices)
 
+# Pin the version running now: ostree counts deployments in the same order as rpm-ostree lists them.
+PIN_BOOTED = ("sudo ostree admin pin \"$(rpm-ostree status --json | jq '.deployments | map(.booted) | index(true)')\""
+              " && rpm-ostree status")
+
 COMMANDS: tuple[TerminalCommand, ...] = (
+    TerminalCommand(
+        "update_everything", "Update everything",
+        "Bazzite's own full update: the system, your apps and any containers, all at once. The new system "
+        "version is used after a restart.",
+        "ujust update", admin=True, icon=("system-upgrade", "update-high")),
     TerminalCommand(
         "update_app", "Update Linux Command Center",
         "Downloads the newest version into your repository folder and installs it, then you open the app "
         "again. Also use this if the app stops opening after a big system update.",
         "cd {folder} && git pull --ff-only && sudo ./packaging/install.sh", (FOLDER_FIELD,), admin=True,
         icon=("system-software-update", "view-refresh")),
+    TerminalCommand(
+        "firmware_updates", "Update firmware",
+        "Checks for and installs firmware updates for the motherboard, drives and other devices (through "
+        "fwupd, the standard Linux firmware updater). Some are installed during the next restart.",
+        "fwupdmgr refresh --force; fwupdmgr update || [ $? -eq 2 ]",  # 2 means "nothing to update"
+        admin=True, icon=("hwinfo", "computer")),
+    TerminalCommand(
+        "bazzite_menu", "Bazzite's helpers menu",
+        "Opens Bazzite's own menu of ready-made setup tasks (for example Decky Loader, Waydroid for Android "
+        "apps, controller and audio fixes). Pick one with the arrow keys and Enter. The first time, it "
+        "downloads the menu from Bazzite's GitHub.",
+        "ujust pick", icon=("view-list-icons", "applications-games")),
+    TerminalCommand(
+        "pin_version", "Keep this system version",
+        "Marks the system version running now as permanent, so later updates never remove it: a safe version "
+        "to go back to at startup. Then shows the list of versions, with this one marked as pinned.",
+        PIN_BOOTED, admin=True, icon=("pin", "window-pin")),
+    TerminalCommand(
+        "restart_to_bios", "Restart into the BIOS/UEFI setup",
+        "Restarts straight into the computer's firmware settings, without pressing keys at startup. It asks "
+        "you to press Enter first: save your work before you do.",
+        "read -r -p 'Save your work first. Press Enter to restart into the BIOS/UEFI setup, or close this "
+        "window to cancel. ' _ && systemctl reboot --firmware-setup",
+        icon=("preferences-system-startup", "system-reboot")),
     TerminalCommand(
         "open_app", "Open the app from the terminal",
         "Starts the app with its messages shown in the terminal. Useful if it will not open from the app "

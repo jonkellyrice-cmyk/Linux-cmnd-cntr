@@ -23,6 +23,22 @@ class Rendering(unittest.TestCase):
                     values = {f.name: f.options()[0] for f in c.fields}
                     self.assertTrue(tc.render(c, values))
 
+    def test_every_command_is_valid_bash(self):
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash not installed")
+        with no_record():
+            for c in tc.COMMANDS:
+                with self.subTest(c=c.id):
+                    line = tc.render(c, {f.name: f.options()[0] for f in c.fields})
+                    done = subprocess.run([bash, "-n", "-c", line], capture_output=True, text=True)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_restart_into_setup_asks_before_restarting(self):
+        line = tc.render(tc.get("restart_to_bios"), {})
+        self.assertTrue(line.startswith("read -r -p "))
+        self.assertIn("&& systemctl reboot --firmware-setup", line)
+
     def test_update_is_one_click_with_the_default_folder(self):
         with no_record():
             self.assertEqual(tc.folder_choices(), ["~/Linux-cmnd-cntr"])
