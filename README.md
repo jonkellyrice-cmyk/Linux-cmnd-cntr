@@ -57,8 +57,13 @@ that shows the command, runs it and stays open until you press Enter, and **Copy
 yourself. A command that needs something specific shows a form: each field offers known choices
 in a drop-down and also accepts typed text, and the line below shows exactly what will run.
 Anything typed into a field is inserted as one plain value, never as more commands. Commands
-marked “asks for your password” use `sudo`, which asks in the terminal; the app itself never sees
-your password and never runs as administrator.
+marked “may ask for your password” ask in the terminal (`sudo`) or in the system's own password
+dialog; the app itself never sees your password and never runs as administrator.
+
+The list: update everything (Bazzite's `ujust update`), update Linux Command Center, update firmware
+(`fwupdmgr`), Bazzite's helpers menu (`ujust pick`), keep this system version (pin it so updates
+never remove it), restart into the BIOS/UEFI setup (asks you to press Enter first), open the app
+from the terminal, remove it, and download the repository again.
 
 ## Safety model
 

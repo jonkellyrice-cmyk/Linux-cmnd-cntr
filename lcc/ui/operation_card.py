@@ -76,7 +76,7 @@ class OperationCard(QFrame):
                 w.setRange(p.minimum, p.maximum)
             else:
                 w = QComboBox()
-                w.setMinimumContentsLength(24)
+                w.setMinimumContentsLength(12)  # room to shrink in a narrow window; grows when there is space
                 w.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
                 if isinstance(p, Choice):
                     for value in p.choices:

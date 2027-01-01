@@ -33,6 +33,16 @@ class CompactAndModes(unittest.TestCase):
         self.win.show()
         return self.win
 
+    def test_cards_fit_a_narrow_window(self):
+        from lcc.core.model import RiskLevel
+        win = self.make(RiskLevel.HIGH)
+        win.resize(800, 720)
+        _spin_until(lambda: False, 50)
+        width = win.card_scroll.viewport().width()
+        for op_id, card in win.cards.items():
+            with self.subTest(op=op_id):
+                self.assertLessEqual(card.minimumSizeHint().width(), width)
+
     def tearDown(self):
         self.win.close()
         self.win.deleteLater()

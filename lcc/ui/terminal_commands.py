@@ -19,8 +19,8 @@ from lcc.ui.icons import first_icon
 from lcc.ui.theme import fixed_font
 
 HOW_TO = ("Run in Terminal opens a terminal window that shows the command and runs it; commands marked "
-          "“asks for your password” ask in that window. Copy puts the command on the clipboard, to paste "
-          "into a terminal yourself (Ctrl+Shift+V).")
+          "“may ask for your password” ask in that window or in the system's password dialog. Copy puts "
+          "the command on the clipboard, to paste into a terminal yourself (Ctrl+Shift+V).")
 
 
 class CommandCard(QFrame):
@@ -30,7 +30,7 @@ class CommandCard(QFrame):
         self.command, self._run = command, run
         self.setFrameShape(QFrame.StyledPanel)
         lay = QVBoxLayout(self)
-        heading = command.title + (" · asks for your password" if command.admin else "")
+        heading = command.title + (" · may ask for your password" if command.admin else "")
         top = QHBoxLayout()
         self.icon = QLabel()
         self.icon.setPixmap(first_icon(command.icon).pixmap(22, 22))
